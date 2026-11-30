@@ -13,6 +13,7 @@ window.VetAIEngine = (() => {
   async function init(modelPath = "models/best.onnx") {
     if (session) return true;
     ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+    ort.env.wasm.numThreads = 1;
     session = await ort.InferenceSession.create(modelPath, {
       executionProviders: ["wasm"]
     });
@@ -75,8 +76,8 @@ window.VetAIEngine = (() => {
         const g = rgba[idx + 1];
         const b = rgba[idx + 2];
         total++;
-        // Biological lung/blood tissue: red channel noticeably dominates green and blue
-        if (r > 55 && r - g >= 12 && r - b >= 12) {
+        // Biological lung/blood tissue: pink-red dominates yellow/beige/grey tones
+        if (r > 65 && r >= g * 1.25 && r >= b * 1.25 && r - g >= 25) {
           tissue++;
         }
       }
@@ -144,7 +145,7 @@ window.VetAIEngine = (() => {
 
       if (x2 <= x1 || y2 <= y1) continue;
       const clsName = CLASSES[bestCls];
-      if (clsName === "healthy" && bestScore < 0.48) continue;
+      if (clsName === "healthy" && bestScore < 0.60) continue;
 
       rawBoxes.push({
         cls: clsName,

@@ -1,4 +1,4 @@
-const CACHE_NAME = "vetai-lungs-v2";
+const CACHE_NAME = "vetai-lungs-v3";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,7 +10,8 @@ const ASSETS = [
   "./models/best.onnx",
   "./demo/demo_healthy.jpg",
   "./demo/demo_pneumonia.jpg",
-  "./demo/demo_hemoaspiration.jpg"
+  "./demo/demo_hemoaspiration.jpg",
+  "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"
 ];
 
 self.addEventListener("install", event => {
