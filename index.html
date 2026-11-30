@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>VetAI Lungs — Offline Veterinary Inspection</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">
+      <div class="brand-logo">🫁</div>
+      <div>
+        <div class="brand-title" data-i18n="appTitle">VetAI Lungs</div>
+        <div class="brand-sub" data-i18n="appSubtitle">Автономний помічник ветсанекспертизи</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="status-pill" id="modelStatusPill">
+        <span class="dot loading" id="modelDot"></span>
+        <span id="modelStatusText" data-i18n="modelLoading">Завантаження моделі...</span>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language">
+        <button class="lang-btn active" data-lang="uk">UA</button>
+        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="pt">PT</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs no-print">
+    <button class="tab-btn" data-tab="shift" data-i18n="tabShift">1. Зміна / Партія</button>
+    <button class="tab-btn active" data-tab="inspect" data-i18n="tabInspect">2. Огляд легень</button>
+    <button class="tab-btn" data-tab="report">
+      <span data-i18n="tabReport">3. Звіт зміни</span>
+      <span class="badge" id="reportCountBadge">0</span>
+    </button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: SHIFT / BATCH -->
+    <section id="tab-shift" class="tab-panel no-print">
+      <div class="card">
+        <h2 data-i18n="shiftHeader">Дані зміни та поступлення партії</h2>
+        <p class="hint" data-i18n="shiftHint">Заповнюється один раз на початку зміни або для нової партії.</p>
+
+        <div class="form-grid">
+          <label class="field">
+            <span data-i18n="farmLabel">Ферма / Постачальник</span>
+            <input type="text" id="inputFarm" data-i18n-placeholder="farmPlaceholder" placeholder="Напр.: ТОВ Агро-Поділля" />
+          </label>
+          <label class="field">
+            <span data-i18n="batchLabel">№ Партії / ТТН</span>
+            <input type="text" id="inputBatch" data-i18n-placeholder="batchPlaceholder" placeholder="Напр.: П-204" />
+          </label>
+          <label class="field">
+            <span data-i18n="headCountLabel">Кількість голів у партії</span>
+            <input type="number" id="inputHeads" min="1" placeholder="120" />
+          </label>
+          <label class="field">
+            <span data-i18n="vetLabel">Ветеринарний лікар</span>
+            <input type="text" id="inputVet" data-i18n-placeholder="vetPlaceholder" placeholder="ПІБ лікаря" />
+          </label>
+          <label class="field">
+            <span data-i18n="ownerLabel">Власник бійні / Директор</span>
+            <input type="text" id="inputOwner" data-i18n-placeholder="ownerPlaceholder" placeholder="ПІБ керівника" />
+          </label>
+          <label class="field">
+            <span data-i18n="supervisorLabel">Старший зміни</span>
+            <input type="text" id="inputSupervisor" data-i18n-placeholder="supervisorPlaceholder" placeholder="ПІБ старшого зміни" />
+          </label>
+        </div>
+
+        <div class="media-attach-grid">
+          <div class="attach-box">
+            <div class="attach-title" data-i18n="docPhotoLabel">Фото супровідних документів</div>
+            <input type="file" id="inputDocPhoto" accept="image/*" capture="environment" hidden />
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputDocPhoto').click()" data-i18n="chooseFile">Додати фото/відео</button>
+            <div id="docPhotoPreview" class="thumb-preview"></div>
+          </div>
+          <div class="attach-box">
+            <div class="attach-title" data-i18n="batchMediaLabel">Фото / відео партії (бодікамера)</div>
+            <input type="file" id="inputBatchMedia" accept="image/*,video/*" capture="environment" hidden />
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputBatchMedia').click()" data-i18n="chooseFile">Додати фото/відео</button>
+            <div id="batchMediaPreview" class="thumb-preview"></div>
+          </div>
+        </div>
+
+        <div class="actions-row end">
+          <button type="button" class="btn btn-primary btn-lg" id="btnGoInspect" data-i18n="goToInspect">Перейти до огляду легень →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LUNG INSPECTION -->
+    <section id="tab-inspect" class="tab-panel active no-print">
+      <div class="inspect-layout">
+        <!-- Left: Camera / Canvas -->
+        <div class="card camera-card">
+          <div class="viewport-wrap" id="viewportWrap">
+            <video id="cameraVideo" playsinline autoplay muted class="hidden"></video>
+            <canvas id="resultCanvas"></canvas>
+
+            <!-- Lung SVG Stencil -->
+            <svg id="lungStencil" class="stencil hidden" viewBox="0 0 400 320" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M185 35 L185 110 M185 110 L145 145 M185 110 L225 145" stroke="rgba(56,189,248,0.85)" stroke-width="5" stroke-linecap="round"/>
+              <path d="M170 75 C135 60, 80 95, 58 165 C42 215, 48 265, 95 278 C135 288, 165 258, 172 210 C178 170, 175 110, 170 75 Z" stroke="rgba(56,189,248,0.9)" stroke-width="4" stroke-dasharray="10 6" fill="rgba(56,189,248,0.06)"/>
+              <path d="M200 75 C235 60, 290 95, 312 165 C328 215, 322 265, 275 278 C235 288, 205 258, 198 210 C192 170, 195 110, 200 75 Z" stroke="rgba(56,189,248,0.9)" stroke-width="4" stroke-dasharray="10 6" fill="rgba(56,189,248,0.06)"/>
+              <text x="200" y="305" text-anchor="middle" fill="#e0f2fe" font-size="14" font-weight="700" id="stencilText">Помістіть легені в контур</text>
+            </svg>
+
+            <div id="countdownOverlay" class="countdown hidden">3</div>
+          </div>
+
+          <div class="controls-bar">
+            <button type="button" class="btn btn-secondary" id="btnToggleCam">📷 <span data-i18n="startCamera">Камера</span></button>
+            <button type="button" class="btn btn-primary btn-lg hidden" id="btnCapture">📸 <span data-i18n="takePhoto">Фото</span></button>
+            <button type="button" class="btn btn-secondary hidden" id="btnVoice">🎙️ <span data-i18n="voiceBtn">Голос: «Фото»</span></button>
+            <button type="button" class="btn btn-secondary hidden" id="btnTimer">⏱️ <span data-i18n="timerBtn">Авто 3с</span></button>
+            <input type="file" id="inputLungFile" accept="image/*" capture="environment" hidden />
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputLungFile').click()">🖼️ <span data-i18n="uploadPhoto">З галереї</span></button>
+          </div>
+
+          <div class="demo-bar">
+            <span class="demo-label" data-i18n="demoTitle">Швидке демо (для презентації):</span>
+            <button type="button" class="btn btn-chip" data-demo="demo/demo_healthy.jpg" data-i18n="demoHealthy">Норма</button>
+            <button type="button" class="btn btn-chip" data-demo="demo/demo_pneumonia.jpg" data-i18n="demoPneumonia">Пневмонія</button>
+            <button type="button" class="btn btn-chip" data-demo="demo/demo_hemoaspiration.jpg" data-i18n="demoHemo">Гемоаспірація</button>
+          </div>
+        </div>
+
+        <!-- Right: AI Results & Vet Confirmation -->
+        <div class="card analysis-card">
+          <div class="card-head-row">
+            <h2 data-i18n="analysisTitle">Результат ШІ та підтвердження лікаря</h2>
+            <div class="area-badge" id="areaBadge">
+              <span data-i18n="affectedArea">Площа уражень</span>: <strong id="affectedAreaVal">0%</strong>
+            </div>
+          </div>
+
+          <p class="hint" data-i18n="aiScoreNote">Поставте галочку [✓] біля діагнозу ШІ або оберіть правильний діагноз вручну:</p>
+          <div id="aiAlertEmpty" class="info-box hidden" data-i18n="noDetections">ШІ не виділив чітких зон — оцініть орган візуально.</div>
+
+          <!-- Checklist of 4 classes with % and checkboxes -->
+          <div id="diagnosisChecklist" class="checklist"></div>
+
+          <!-- Dynamic Recommendations -->
+          <div class="rec-block">
+            <h3 data-i18n="recTitle">Що оглянути додатково (протокол)</h3>
+            <div id="recList" class="rec-list"></div>
+          </div>
+
+          <!-- Sanitary Decision -->
+          <div class="decision-block">
+            <h3 data-i18n="decisionTitle">Санітарне рішення по органу / туші</h3>
+            <div class="decision-grid" id="decisionGrid">
+              <button type="button" class="decision-btn active" data-decision="approved" data-i18n="decisions.approved">Допущено</button>
+              <button type="button" class="decision-btn" data-decision="trimmed" data-i18n="decisions.trimmed">Зачистка</button>
+              <button type="button" class="decision-btn" data-decision="processing" data-i18n="decisions.processing">Промпереробка</button>
+              <button type="button" class="decision-btn danger" data-decision="condemned" data-i18n="decisions.condemned">Утилізація</button>
+            </div>
+          </div>
+
+          <textarea id="vetComment" rows="2" data-i18n-placeholder="commentPlaceholder" placeholder="Короткий коментар лікаря (необов'язково)..."></textarea>
+
+          <label class="train-check">
+            <input type="checkbox" id="chkSaveForTrain" checked />
+            <span data-i18n="saveForTrainLabel">Зберегти фото в банк донавчання моделі</span>
+          </label>
+
+          <button type="button" class="btn btn-success btn-lg full-width" id="btnSaveInspection" disabled>
+            ✅ <span data-i18n="saveInspectionBtn">Зафіксувати в звіт зміни</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SHIFT REPORT & ANALYTICS -->
+    <section id="tab-report" class="tab-panel">
+      <div class="no-print">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-val" id="statTotalVal">0</div>
+            <div class="stat-lbl" data-i18n="statTotal">Оглянуто легень</div>
+          </div>
+          <div class="stat-card warn">
+            <div class="stat-val" id="statPathologyVal">0%</div>
+            <div class="stat-lbl" data-i18n="statPathology">Із патологіями</div>
+          </div>
+          <div class="stat-card ok">
+            <div class="stat-val" id="statAgreementVal">0%</div>
+            <div class="stat-lbl" data-i18n="statAgreement">Збіг із ШІ</div>
+          </div>
+          <div class="stat-card info">
+            <div class="stat-val" id="statTrainVal">0</div>
+            <div class="stat-lbl" data-i18n="statTrainBank">Фото на донавчання</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="farmRiskTitle">Профіль ризику ферм-постачальників</h3>
+          <div class="table-wrap">
+            <table class="data-table" id="farmRiskTable">
+              <thead>
+                <tr>
+                  <th data-i18n="farmCol">Ферма / Постачальник</th>
+                  <th data-i18n="inspectedCol">Оглянуто</th>
+                  <th data-i18n="pathologyCol">Патології</th>
+                  <th data-i18n="mainIssueCol">Головна проблема</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card report-controls">
+          <label class="train-check">
+            <input type="checkbox" id="chkCommissionAct" />
+            <span data-i18n="commissionToggle">Комісійний акт (додати підписи Власника бійні та Старшого зміни)</span>
+          </label>
+          <div class="actions-row wrap">
+            <button type="button" class="btn btn-primary" id="btnPrintPdf">🖨️ <span data-i18n="printPdfBtn">Друкувати / Зберегти PDF</span></button>
+            <button type="button" class="btn btn-secondary" id="btnExportHtml">📤 <span data-i18n="exportHtmlBtn">Перекинути файлом керівництву</span></button>
+            <button type="button" class="btn btn-secondary" id="btnExportTrain">🧠 <span data-i18n="exportTrainBtn">Вивантажити банк донавчання</span></button>
+            <button type="button" class="btn btn-danger-outline" id="btnClearShift">🗑️ <span data-i18n="clearShiftBtn">Нова зміна</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Printable Official Act -->
+      <div class="card printable-act" id="printableAct"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="i18n.js"></script>
+  <script src="ai-engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

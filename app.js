@@ -1,0 +1,678 @@
+(() => {
+  let currentLang = localStorage.getItem("vetai_lang") || "uk";
+  let cameraStream = null;
+  let recognition = null;
+  let isListening = false;
+  let currentPhotoDataUrl = null;
+  let currentRawPhotoDataUrl = null;
+  let currentAiResult = null;
+  let checkedClasses = new Set();
+  let currentDecision = "approved";
+  let docPhotoUrl = null;
+  let batchMediaUrl = null;
+  let batchMediaType = null;
+
+  // IndexedDB setup
+  const DB_NAME = "VetAILungsDB";
+  const DB_VER = 1;
+  let db = null;
+
+  function openDB() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VER);
+      req.onupgradeneeded = e => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains("inspections")) {
+          d.createObjectStore("inspections", { keyPath: "id", autoIncrement: true });
+        }
+        if (!d.objectStoreNames.contains("trainBank")) {
+          d.createObjectStore("trainBank", { keyPath: "id", autoIncrement: true });
+        }
+      };
+      req.onsuccess = () => { db = req.result; resolve(db); };
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function dbAdd(storeName, item) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.objectStore(storeName).add(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function dbGetAll(storeName) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readonly");
+      const req = tx.objectStore(storeName).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function dbClear(storeName) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.objectStore(storeName).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function t(path) {
+    const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
+    return path.split(".").reduce((o, k) => (o ? o[k] : undefined), dict) || path;
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    setTimeout(() => el.classList.add("hidden"), 2600);
+  }
+
+  function applyTranslations() {
+    document.documentElement.lang = currentLang;
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    });
+    const stencilText = document.getElementById("stencilText");
+    if (stencilText) stencilText.textContent = t("stencilHint");
+
+    const statusText = document.getElementById("modelStatusText");
+    if (window.VetAIEngine.isReady()) {
+      statusText.textContent = t("modelReady");
+    }
+    renderChecklist();
+    renderRecommendations();
+    renderReport();
+  }
+
+  // Tabs
+  function switchTab(tabName) {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === `tab-${tabName}`));
+    if (tabName === "report") renderReport();
+  }
+
+  // Save/load shift metadata
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor"];
+  function loadShiftMeta() {
+    SHIFT_FIELDS.forEach(id => {
+      const val = localStorage.getItem("vetai_" + id);
+      if (val) document.getElementById(id).value = val;
+    });
+    const comm = localStorage.getItem("vetai_commission") === "1";
+    document.getElementById("chkCommissionAct").checked = comm;
+  }
+  function bindShiftMeta() {
+    SHIFT_FIELDS.forEach(id => {
+      document.getElementById(id).addEventListener("input", e => {
+        localStorage.setItem("vetai_" + id, e.target.value);
+      });
+    });
+    document.getElementById("chkCommissionAct").addEventListener("change", e => {
+      localStorage.setItem("vetai_commission", e.target.checked ? "1" : "0");
+      renderReport();
+    });
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+  }
+
+  function resizeDataUrl(imgSource, maxDim = 900) {
+    const w = imgSource.videoWidth || imgSource.naturalWidth || imgSource.width;
+    const h = imgSource.videoHeight || imgSource.naturalHeight || imgSource.height;
+    const scale = Math.min(1, maxDim / Math.max(w, h));
+    const c = document.createElement("canvas");
+    c.width = Math.round(w * scale);
+    c.height = Math.round(h * scale);
+    c.getContext("2d").drawImage(imgSource, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.85);
+  }
+
+  // Camera & Voice
+  async function startCamera() {
+    try {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false
+      });
+      const video = document.getElementById("cameraVideo");
+      video.srcObject = cameraStream;
+      video.classList.remove("hidden");
+      document.getElementById("resultCanvas").classList.add("hidden");
+      document.getElementById("lungStencil").classList.remove("hidden");
+      document.getElementById("btnCapture").classList.remove("hidden");
+      document.getElementById("btnVoice").classList.remove("hidden");
+      document.getElementById("btnTimer").classList.remove("hidden");
+      document.getElementById("btnToggleCam").innerHTML = `⏹️ <span>${t("stopCamera")}</span>`;
+    } catch (err) {
+      showToast("Camera error: " + err.message);
+    }
+  }
+
+  function stopCamera() {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(tr => tr.stop());
+      cameraStream = null;
+    }
+    stopVoice();
+    document.getElementById("cameraVideo").classList.add("hidden");
+    document.getElementById("resultCanvas").classList.remove("hidden");
+    document.getElementById("lungStencil").classList.add("hidden");
+    document.getElementById("btnCapture").classList.add("hidden");
+    document.getElementById("btnVoice").classList.add("hidden");
+    document.getElementById("btnTimer").classList.add("hidden");
+    document.getElementById("btnToggleCam").innerHTML = `📷 <span>${t("startCamera")}</span>`;
+  }
+
+  async function captureFromCamera() {
+    const video = document.getElementById("cameraVideo");
+    if (!cameraStream || video.readyState < 2) return;
+    currentRawPhotoDataUrl = resizeDataUrl(video, 1024);
+    stopCamera();
+    await analyzeImageSource(video);
+  }
+
+  function startTimerCapture() {
+    const overlay = document.getElementById("countdownOverlay");
+    let count = 3;
+    overlay.textContent = count;
+    overlay.classList.remove("hidden");
+    const timer = setInterval(() => {
+      count--;
+      if (count <= 0) {
+        clearInterval(timer);
+        overlay.classList.add("hidden");
+        captureFromCamera();
+      } else {
+        overlay.textContent = count;
+      }
+    }, 1000);
+  }
+
+  function toggleVoice() {
+    if (isListening) {
+      stopVoice();
+      return;
+    }
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      showToast(t("voiceUnsupported"));
+      return;
+    }
+    recognition = new SpeechRec();
+    recognition.lang = currentLang === "uk" ? "uk-UA" : currentLang === "pt" ? "pt-BR" : "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = event => {
+      const last = event.results[event.results.length - 1];
+      const text = last[0].transcript.toLowerCase();
+      const cmds = t("voiceCommands");
+      if (cmds.some(c => text.includes(c))) {
+        stopVoice();
+        captureFromCamera();
+      }
+    };
+    recognition.onerror = () => stopVoice();
+    recognition.start();
+    isListening = true;
+    document.getElementById("btnVoice").innerHTML = `🔴 <span>${t("voiceListening")}</span>`;
+  }
+
+  function stopVoice() {
+    if (recognition) {
+      try { recognition.stop(); } catch (_) {}
+      recognition = null;
+    }
+    isListening = false;
+    const btn = document.getElementById("btnVoice");
+    if (btn) btn.innerHTML = `🎙️ <span>${t("voiceBtn")}</span>`;
+  }
+
+  async function loadAndAnalyzeUrl(url) {
+    stopCamera();
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = async () => {
+      currentRawPhotoDataUrl = resizeDataUrl(img, 1024);
+      await analyzeImageSource(img);
+    };
+    img.src = url;
+  }
+
+  async function analyzeImageSource(imgSource) {
+    const canvas = document.getElementById("resultCanvas");
+    canvas.classList.remove("hidden");
+
+    if (!window.VetAIEngine.isReady()) {
+      showToast(t("modelLoading"));
+      return;
+    }
+
+    const res = await window.VetAIEngine.detect(imgSource, 0.25);
+    currentAiResult = res;
+    const dict = window.VETAI_I18N[currentLang];
+    window.VetAIEngine.drawOverlay(canvas, imgSource, res.detections, dict);
+    currentPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.82);
+
+    document.getElementById("affectedAreaVal").textContent = `${res.affectedPct}%`;
+    document.getElementById("aiAlertEmpty").classList.toggle("hidden", res.detections.length > 0);
+
+    // Auto-check classes detected by AI
+    checkedClasses = new Set();
+    for (const cls of window.VetAIEngine.CLASSES) {
+      if (res.classMaxProb[cls] > 0) checkedClasses.add(cls);
+    }
+
+    // Default sanitary decision suggestion
+    if (checkedClasses.has("pneumonia") || checkedClasses.has("other_pathology")) {
+      setDecision("trimmed");
+    } else {
+      setDecision("approved");
+    }
+
+    document.getElementById("btnSaveInspection").disabled = false;
+    renderChecklist();
+    renderRecommendations();
+  }
+
+  function renderChecklist() {
+    const container = document.getElementById("diagnosisChecklist");
+    if (!container) return;
+    const dict = window.VETAI_I18N[currentLang];
+    const probs = currentAiResult ? currentAiResult.classMaxProb : { healthy: 0, hemoaspiration: 0, other_pathology: 0, pneumonia: 0 };
+
+    // Sort: AI-detected highest probability first
+    const ordered = [...window.VetAIEngine.CLASSES].sort((a, b) => (probs[b] || 0) - (probs[a] || 0));
+    container.innerHTML = "";
+
+    for (const cls of ordered) {
+      const pct = Math.round((probs[cls] || 0) * 100);
+      const isChecked = checkedClasses.has(cls);
+      const isAiFound = pct > 0;
+
+      const label = document.createElement("label");
+      label.className = `check-item ${isChecked ? "checked" : ""}`;
+      label.innerHTML = `
+        <div class="check-left">
+          <input type="checkbox" ${isChecked ? "checked" : ""} data-cls="${cls}" />
+          <span class="check-name">${dict.classes[cls].name}</span>
+        </div>
+        <div class="check-right">
+          ${isAiFound ? `<span class="source-tag">${dict.aiFoundTag}</span>` : ""}
+          <span class="prob-pill ${cls !== "healthy" && pct >= 25 ? "high" : pct >= 25 ? "ok" : ""}">${pct}%</span>
+        </div>
+      `;
+      label.querySelector("input").addEventListener("change", e => {
+        if (e.target.checked) {
+          checkedClasses.add(cls);
+          // If vet checks healthy manually, uncheck pathologies if they want? Keep flexible (multi-select).
+        } else {
+          checkedClasses.delete(cls);
+        }
+        label.classList.toggle("checked", e.target.checked);
+        renderRecommendations();
+      });
+      container.appendChild(label);
+    }
+  }
+
+  function renderRecommendations() {
+    const list = document.getElementById("recList");
+    if (!list) return;
+    const dict = window.VETAI_I18N[currentLang];
+    if (checkedClasses.size === 0) {
+      list.innerHTML = `<div class="hint">${dict.recEmpty}</div>`;
+      return;
+    }
+    list.innerHTML = "";
+    for (const cls of checkedClasses) {
+      const item = document.createElement("div");
+      item.className = "rec-item";
+      item.innerHTML = `<strong>${dict.classes[cls].short}</strong>${dict.classes[cls].rec}`;
+      list.appendChild(item);
+    }
+  }
+
+  function setDecision(dec) {
+    currentDecision = dec;
+    document.querySelectorAll(".decision-btn").forEach(b => {
+      b.classList.toggle("active", b.dataset.decision === dec);
+    });
+  }
+
+  async function saveCurrentInspection() {
+    if (!currentPhotoDataUrl) return;
+    const farm = document.getElementById("inputFarm").value.trim() || "—";
+    const batch = document.getElementById("inputBatch").value.trim() || "—";
+    const vetSelected = Array.from(checkedClasses);
+    if (vetSelected.length === 0) vetSelected.push("healthy");
+
+    const aiDetected = currentAiResult
+      ? window.VetAIEngine.CLASSES.filter(c => currentAiResult.classMaxProb[c] > 0)
+      : [];
+
+    const aiSet = new Set(aiDetected);
+    const vetSet = new Set(vetSelected);
+    const agreed = aiSet.size === vetSet.size && [...aiSet].every(x => vetSet.has(x));
+
+    const record = {
+      timestamp: new Date().toISOString(),
+      farm,
+      batch,
+      aiDetected,
+      aiProbs: currentAiResult ? currentAiResult.classMaxProb : {},
+      affectedPct: currentAiResult ? currentAiResult.affectedPct : 0,
+      vetSelected,
+      agreed,
+      decision: currentDecision,
+      comment: document.getElementById("vetComment").value.trim(),
+      photoOverlay: currentPhotoDataUrl
+    };
+
+    await dbAdd("inspections", record);
+
+    if (document.getElementById("chkSaveForTrain").checked && currentRawPhotoDataUrl) {
+      await dbAdd("trainBank", {
+        timestamp: record.timestamp,
+        farm,
+        aiDetected,
+        vetLabels: vetSelected,
+        status: agreed ? "confirmed" : "corrected_by_vet",
+        rawImage: currentRawPhotoDataUrl
+      });
+    }
+
+    document.getElementById("vetComment").value = "";
+    showToast(t("savedToast"));
+    await updateBadges();
+  }
+
+  async function updateBadges() {
+    const all = await dbGetAll("inspections");
+    document.getElementById("reportCountBadge").textContent = all.length;
+  }
+
+  async function renderReport() {
+    if (!db) return;
+    const records = await dbGetAll("inspections");
+    const trainItems = await dbGetAll("trainBank");
+    const dict = window.VETAI_I18N[currentLang];
+
+    document.getElementById("reportCountBadge").textContent = records.length;
+    document.getElementById("statTotalVal").textContent = records.length;
+    document.getElementById("statTrainVal").textContent = trainItems.length;
+
+    const withPathology = records.filter(r => r.vetSelected.some(c => c !== "healthy")).length;
+    const pathPct = records.length ? Math.round((withPathology / records.length) * 100) : 0;
+    const agreedCount = records.filter(r => r.agreed).length;
+    const agreePct = records.length ? Math.round((agreedCount / records.length) * 100) : 0;
+
+    document.getElementById("statPathologyVal").textContent = `${pathPct}%`;
+    document.getElementById("statAgreementVal").textContent = `${agreePct}%`;
+
+    // Farm risk table
+    const farms = {};
+    for (const r of records) {
+      if (!farms[r.farm]) farms[r.farm] = { total: 0, path: 0, counts: {} };
+      farms[r.farm].total++;
+      const paths = r.vetSelected.filter(c => c !== "healthy");
+      if (paths.length > 0) farms[r.farm].path++;
+      for (const p of paths) {
+        farms[r.farm].counts[p] = (farms[r.farm].counts[p] || 0) + 1;
+      }
+    }
+
+    const tbody = document.querySelector("#farmRiskTable tbody");
+    tbody.innerHTML = "";
+    for (const [farmName, st] of Object.entries(farms)) {
+      const pct = Math.round((st.path / st.total) * 100);
+      const topEntry = Object.entries(st.counts).sort((a, b) => b[1] - a[1])[0];
+      const topIssue = topEntry ? `${dict.classes[topEntry[0]].short} (${topEntry[1]})` : "—";
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td><strong>${escapeHtml(farmName)}</strong></td><td>${st.total}</td><td>${st.path} (${pct}%)</td><td>${topIssue}</td>`;
+      tbody.appendChild(tr);
+    }
+
+    // Printable Official Act
+    const actEl = document.getElementById("printableAct");
+    const isCommission = document.getElementById("chkCommissionAct").checked;
+    const farm = document.getElementById("inputFarm").value.trim() || "—";
+    const batch = document.getElementById("inputBatch").value.trim() || "—";
+    const heads = document.getElementById("inputHeads").value.trim() || "—";
+    const vet = document.getElementById("inputVet").value.trim() || "________________";
+    const owner = document.getElementById("inputOwner").value.trim() || "________________";
+    const supervisor = document.getElementById("inputSupervisor").value.trim() || "________________";
+    const nowStr = new Date().toLocaleString(currentLang === "uk" ? "uk-UA" : currentLang === "pt" ? "pt-BR" : "en-GB");
+
+    let rowsHtml = "";
+    records.forEach((r, idx) => {
+      const timeStr = new Date(r.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const aiTxt = r.aiDetected.length
+        ? r.aiDetected.map(c => `${dict.classes[c].short} (${Math.round((r.aiProbs[c] || 0) * 100)}%)`).join(", ")
+        : "—";
+      const vetTxt = r.vetSelected.map(c => dict.classes[c].short).join(", ");
+      const decTxt = dict.decisions[r.decision] || r.decision;
+      rowsHtml += `
+        <tr>
+          <td>${idx + 1} (${timeStr})</td>
+          <td>${escapeHtml(r.farm)} / ${escapeHtml(r.batch)}</td>
+          <td>${aiTxt}<br/><small>${dict.affectedArea}: ${r.affectedPct}%</small></td>
+          <td><strong>${vetTxt}</strong>${r.comment ? `<br/><small>${escapeHtml(r.comment)}</small>` : ""}</td>
+          <td>${decTxt}</td>
+          <td><img src="${r.photoOverlay}" class="act-thumb" alt="lung" /></td>
+        </tr>
+      `;
+    });
+
+    let attachmentsHtml = "";
+    if (docPhotoUrl) {
+      attachmentsHtml += `<div style="margin-bottom:12px;"><strong>${dict.docPhotoLabel}:</strong><br/><img src="${docPhotoUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
+    }
+    if (batchMediaUrl && batchMediaType?.startsWith("image/")) {
+      attachmentsHtml += `<div style="margin-bottom:12px;"><strong>${dict.batchMediaLabel}:</strong><br/><img src="${batchMediaUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
+    }
+
+    actEl.innerHTML = `
+      <div class="act-header">
+        <h2>${isCommission ? dict.commissionActTitle : dict.actTitle}</h2>
+        <div>${dict.dateLabel}: ${nowStr}</div>
+      </div>
+      <div class="act-meta">
+        <div><strong>${dict.farmLabel}:</strong> ${escapeHtml(farm)}</div>
+        <div><strong>${dict.batchLabel}:</strong> ${escapeHtml(batch)}</div>
+        <div><strong>${dict.headCountLabel}:</strong> ${escapeHtml(heads)}</div>
+        <div><strong>${dict.statTotal}:</strong> ${records.length} (${dict.statPathology}: ${withPathology} / ${pathPct}%)</div>
+      </div>
+      ${attachmentsHtml}
+      ${records.length === 0 ? `<p>${dict.noRecords}</p>` : `
+        <table class="act-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>${dict.farmLabel}</th>
+              <th>AI</th>
+              <th>${dict.signVet}</th>
+              <th>${dict.decisionTitle}</th>
+              <th>Photo</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `}
+      <div class="act-law"><strong>${dict.lawRefLabel}:</strong> ${dict.lawRefText}</div>
+      <div class="act-signatures">
+        <div class="sig-box"><strong>${dict.signVet}:</strong> ${escapeHtml(vet)}</div>
+        ${isCommission ? `
+          <div class="sig-box"><strong>${dict.signOwner}:</strong> ${escapeHtml(owner)}</div>
+          <div class="sig-box"><strong>${dict.signSupervisor}:</strong> ${escapeHtml(supervisor)}</div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
+  }
+
+  function exportReportHtml() {
+    const actHtml = document.getElementById("printableAct").innerHTML;
+    const fullDoc = `<!DOCTYPE html><html lang="${currentLang}"><head><meta charset="UTF-8"><title>VetAI Report</title>
+      <style>
+        body{font-family:Arial,sans-serif;padding:24px;color:#111827;max-width:960px;margin:0 auto;}
+        .act-header{text-align:center;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px;}
+        .act-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px;font-size:13px;margin-bottom:14px;}
+        .act-table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:16px;}
+        .act-table th,.act-table td{border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top;}
+        .act-table th{background:#f3f4f6;}
+        .act-thumb{max-width:110px;max-height:85px;}
+        .act-law{font-size:12px;background:#f9fafb;padding:8px;border-left:3px solid #0284c7;margin-bottom:20px;}
+        .act-signatures{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:20px;margin-top:24px;}
+        .sig-box{border-top:1px solid #111;padding-top:6px;font-size:12px;margin-top:32px;}
+      </style></head><body>${actHtml}</body></html>`;
+    const blob = new Blob([fullDoc], { type: "text/html;charset=utf-8" });
+    const fileName = `VetAI_Report_${new Date().toISOString().slice(0, 10)}.html`;
+    shareOrDownload(blob, fileName, "text/html");
+  }
+
+  async function exportTrainingBank() {
+    const items = await dbGetAll("trainBank");
+    if (!items.length) {
+      showToast("0");
+      return;
+    }
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      classes: window.VetAIEngine.CLASSES,
+      count: items.length,
+      items
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    shareOrDownload(blob, `VetAI_RetrainBank_${items.length}img_${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+  }
+
+  async function shareOrDownload(blob, filename, mime) {
+    const file = new File([blob], filename, { type: mime });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return;
+      } catch (_) {}
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // Init
+  window.addEventListener("DOMContentLoaded", async () => {
+    await openDB();
+    loadShiftMeta();
+    bindShiftMeta();
+    await updateBadges();
+
+    // Language switch
+    document.querySelectorAll(".lang-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.lang === currentLang);
+      btn.addEventListener("click", () => {
+        currentLang = btn.dataset.lang;
+        localStorage.setItem("vetai_lang", currentLang);
+        document.querySelectorAll(".lang-btn").forEach(b => b.classList.toggle("active", b === btn));
+        applyTranslations();
+      });
+    });
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+    document.getElementById("btnGoInspect").addEventListener("click", () => switchTab("inspect"));
+
+    // Shift attachments
+    document.getElementById("inputDocPhoto").addEventListener("change", async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      docPhotoUrl = await readFileAsDataUrl(f);
+      document.getElementById("docPhotoPreview").innerHTML = `<img src="${docPhotoUrl}" alt="doc" />`;
+    });
+    document.getElementById("inputBatchMedia").addEventListener("change", async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      batchMediaType = f.type;
+      batchMediaUrl = await readFileAsDataUrl(f);
+      document.getElementById("batchMediaPreview").innerHTML = f.type.startsWith("video/")
+        ? `<video src="${batchMediaUrl}" controls></video>`
+        : `<img src="${batchMediaUrl}" alt="batch" />`;
+    });
+
+    // Camera & controls
+    document.getElementById("btnToggleCam").addEventListener("click", () => {
+      if (cameraStream) stopCamera();
+      else startCamera();
+    });
+    document.getElementById("btnCapture").addEventListener("click", captureFromCamera);
+    document.getElementById("btnVoice").addEventListener("click", toggleVoice);
+    document.getElementById("btnTimer").addEventListener("click", startTimerCapture);
+
+    document.getElementById("inputLungFile").addEventListener("change", async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const url = await readFileAsDataUrl(f);
+      await loadAndAnalyzeUrl(url);
+      e.target.value = "";
+    });
+
+    document.querySelectorAll("[data-demo]").forEach(btn => {
+      btn.addEventListener("click", () => loadAndAnalyzeUrl(btn.dataset.demo));
+    });
+
+    document.querySelectorAll(".decision-btn").forEach(btn => {
+      btn.addEventListener("click", () => setDecision(btn.dataset.decision));
+    });
+
+    document.getElementById("btnSaveInspection").addEventListener("click", saveCurrentInspection);
+    document.getElementById("btnPrintPdf").addEventListener("click", () => window.print());
+    document.getElementById("btnExportHtml").addEventListener("click", exportReportHtml);
+    document.getElementById("btnExportTrain").addEventListener("click", exportTrainingBank);
+    document.getElementById("btnClearShift").addEventListener("click", async () => {
+      if (!confirm(t("confirmClear"))) return;
+      await dbClear("inspections");
+      await updateBadges();
+      renderReport();
+    });
+
+    applyTranslations();
+
+    // Load ONNX Model
+    const dot = document.getElementById("modelDot");
+    const statusText = document.getElementById("modelStatusText");
+    try {
+      await window.VetAIEngine.init("models/best.onnx");
+      dot.className = "dot ready";
+      statusText.textContent = t("modelReady");
+    } catch (err) {
+      dot.className = "dot error";
+      statusText.textContent = `${t("modelError")}: ${err.message}`;
+    }
+
+    // Register Service Worker for offline PWA
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  });
+})();
