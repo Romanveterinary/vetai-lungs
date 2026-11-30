@@ -51,12 +51,37 @@ window.VetAIEngine = (() => {
 
     return {
       tensor: new ort.Tensor("float32", float32, [1, 3, INPUT_SIZE, INPUT_SIZE]),
+      rgba: data,
       srcW,
       srcH,
       scale,
       padX,
       padY
     };
+  }
+
+  function computeTissueRatio(rgba, x1, y1, x2, y2, prep) {
+    // Map source box coordinates back to 640x640 letterbox coordinates
+    const lx1 = Math.max(0, Math.floor(x1 * prep.scale + prep.padX));
+    const ly1 = Math.max(0, Math.floor(y1 * prep.scale + prep.padY));
+    const lx2 = Math.min(INPUT_SIZE, Math.ceil(x2 * prep.scale + prep.padX));
+    const ly2 = Math.min(INPUT_SIZE, Math.ceil(y2 * prep.scale + prep.padY));
+    let total = 0;
+    let tissue = 0;
+    for (let y = ly1; y < ly2; y += 2) {
+      for (let x = lx1; x < lx2; x += 2) {
+        const idx = (y * INPUT_SIZE + x) * 4;
+        const r = rgba[idx];
+        const g = rgba[idx + 1];
+        const b = rgba[idx + 2];
+        total++;
+        // Biological lung/blood tissue: red channel noticeably dominates green and blue
+        if (r > 55 && r - g >= 12 && r - b >= 12) {
+          tissue++;
+        }
+      }
+    }
+    return total > 0 ? tissue / total : 0;
   }
 
   function iou(a, b) {
@@ -118,15 +143,31 @@ window.VetAIEngine = (() => {
       const y2 = Math.min(prep.srcH, (cy + h / 2 - prep.padY) / prep.scale);
 
       if (x2 <= x1 || y2 <= y1) continue;
+      const clsName = CLASSES[bestCls];
+      if (clsName === "healthy" && bestScore < 0.48) continue;
+
       rawBoxes.push({
-        cls: CLASSES[bestCls],
+        cls: clsName,
         clsIdx: bestCls,
         score: bestScore,
         x1, y1, x2, y2
       });
     }
 
-    const detections = nms(rawBoxes, 0.45);
+    let detections = nms(rawBoxes, 0.45);
+    // Filter out false detections on non-biological backgrounds (landscapes, walls, paper)
+    detections = detections.filter(d => computeTissueRatio(prep.rgba, d.x1, d.y1, d.x2, d.y2, prep) >= 0.14);
+
+    const centerTissue = computeTissueRatio(
+      prep.rgba,
+      prep.srcW * 0.15,
+      prep.srcH * 0.15,
+      prep.srcW * 0.85,
+      prep.srcH * 0.85,
+      prep
+    );
+    const organDetected = detections.length > 0 || centerTissue >= 0.15;
+
     const classMaxProb = {};
     CLASSES.forEach(c => (classMaxProb[c] = 0));
 
@@ -143,6 +184,7 @@ window.VetAIEngine = (() => {
     const affectedPct = Math.min(100, Math.round((pathArea / totalOrganArea) * 100));
 
     return {
+      organDetected,
       detections,
       classMaxProb,
       affectedPct,

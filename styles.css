@@ -181,6 +181,26 @@ textarea { resize: vertical; margin-top: 10px; }
 .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 .btn-success { background: var(--success); color: #fff; }
 .btn-danger-outline { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.btn-exit { padding: 7px 12px; font-size: 13px; }
+.exit-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.96);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 20px;
+}
+.exit-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+  text-align: center;
+  max-width: 380px;
+  width: 100%;
+}
 .btn-chip { background: var(--bg); color: #bae6fd; border: 1px solid #0369a1; padding: 6px 12px; font-size: 13px; }
 .full-width { width: 100%; margin-top: 12px; }
 

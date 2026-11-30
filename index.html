@@ -28,6 +28,7 @@
         <button class="lang-btn" data-lang="en">EN</button>
         <button class="lang-btn" data-lang="pt">PT</button>
       </div>
+      <button type="button" class="btn btn-danger-outline btn-exit" id="btnExit">🚪 <span data-i18n="exitBtn">Вийти</span></button>
     </div>
   </header>
 
@@ -237,6 +238,15 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
+
+  <div id="exitOverlay" class="exit-overlay hidden no-print">
+    <div class="exit-card">
+      <div style="font-size:48px;margin-bottom:10px;">🫁</div>
+      <h2 data-i18n="exitTitle">Роботу завершено</h2>
+      <p class="hint" data-i18n="exitSub">Камеру вимкнено. Тепер можна закрити додаток.</p>
+      <button type="button" class="btn btn-primary" id="btnReturnApp" data-i18n="returnBtn">Повернутися до роботи</button>
+    </div>
+  </div>
 
   <script src="i18n.js"></script>
   <script src="ai-engine.js"></script>

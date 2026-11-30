@@ -269,12 +269,23 @@
     currentPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.82);
 
     document.getElementById("affectedAreaVal").textContent = `${res.affectedPct}%`;
-    document.getElementById("aiAlertEmpty").classList.toggle("hidden", res.detections.length > 0);
+    const alertBox = document.getElementById("aiAlertEmpty");
+    if (!res.organDetected) {
+      alertBox.textContent = t("organNotFound");
+      alertBox.classList.remove("hidden");
+    } else if (res.detections.length === 0) {
+      alertBox.textContent = t("noDetections");
+      alertBox.classList.remove("hidden");
+    } else {
+      alertBox.classList.add("hidden");
+    }
 
     // Auto-check classes detected by AI
     checkedClasses = new Set();
-    for (const cls of window.VetAIEngine.CLASSES) {
-      if (res.classMaxProb[cls] > 0) checkedClasses.add(cls);
+    if (res.organDetected) {
+      for (const cls of window.VetAIEngine.CLASSES) {
+        if (res.classMaxProb[cls] > 0) checkedClasses.add(cls);
+      }
     }
 
     // Default sanitary decision suggestion
@@ -654,6 +665,16 @@
       await dbClear("inspections");
       await updateBadges();
       renderReport();
+    });
+
+    document.getElementById("btnExit").addEventListener("click", () => {
+      stopCamera();
+      stopVoice();
+      document.getElementById("exitOverlay").classList.remove("hidden");
+      try { window.close(); } catch (_) {}
+    });
+    document.getElementById("btnReturnApp").addEventListener("click", () => {
+      document.getElementById("exitOverlay").classList.add("hidden");
     });
 
     applyTranslations();
