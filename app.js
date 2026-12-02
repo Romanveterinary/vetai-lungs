@@ -9,6 +9,7 @@
   let checkedClasses = new Set();
   let currentDecision = "approved";
   let docPhotoUrl = null;
+  let violationPhotoUrl = null;
   let batchMediaUrl = null;
   let batchMediaType = null;
 
@@ -101,20 +102,47 @@
   }
 
   // Save/load shift metadata
-  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor"];
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputViolationNote"];
   function loadShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
       const val = localStorage.getItem("vetai_" + id);
-      if (val) document.getElementById(id).value = val;
+      if (val !== null) el.value = val;
     });
+    const speciesEl = document.getElementById("inputSpecies");
+    if (speciesEl && !speciesEl.value.trim()) speciesEl.value = t("speciesDefault");
+
+    const preOk = localStorage.getItem("vetai_preOk");
+    document.getElementById("chkPreSlaughterOk").checked = preOk === null ? true : preOk === "1";
+
+    const hasViol = localStorage.getItem("vetai_hasViol") === "1";
+    document.getElementById("chkHasViolation").checked = hasViol;
+    document.getElementById("violationBox").classList.toggle("hidden", !hasViol);
+
+    const autoSave = localStorage.getItem("vetai_autoSavePhone");
+    document.getElementById("chkAutoSavePhone").checked = autoSave === null ? true : autoSave === "1";
+
     const comm = localStorage.getItem("vetai_commission") === "1";
     document.getElementById("chkCommissionAct").checked = comm;
   }
   function bindShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
-      document.getElementById(id).addEventListener("input", e => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener("input", e => {
         localStorage.setItem("vetai_" + id, e.target.value);
       });
+    });
+    document.getElementById("chkPreSlaughterOk").addEventListener("change", e => {
+      localStorage.setItem("vetai_preOk", e.target.checked ? "1" : "0");
+    });
+    document.getElementById("chkHasViolation").addEventListener("change", e => {
+      localStorage.setItem("vetai_hasViol", e.target.checked ? "1" : "0");
+      document.getElementById("violationBox").classList.toggle("hidden", !e.target.checked);
+    });
+    document.getElementById("chkAutoSavePhone").addEventListener("change", e => {
+      localStorage.setItem("vetai_autoSavePhone", e.target.checked ? "1" : "0");
     });
     document.getElementById("chkCommissionAct").addEventListener("change", e => {
       localStorage.setItem("vetai_commission", e.target.checked ? "1" : "0");
@@ -181,9 +209,9 @@
   async function captureFromCamera() {
     const video = document.getElementById("cameraVideo");
     if (!cameraStream || video.readyState < 2) return;
-    currentRawPhotoDataUrl = resizeDataUrl(video, 1024);
+    const capturedUrl = resizeDataUrl(video, 1024);
     stopCamera();
-    await analyzeImageSource(video);
+    await loadAndAnalyzeUrl(capturedUrl);
   }
 
   function startTimerCapture() {
@@ -365,6 +393,37 @@
     });
   }
 
+  function downloadDataUrl(dataUrl, filename) {
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  async function saveQuickNormal() {
+    const farm = document.getElementById("inputFarm").value.trim() || "—";
+    const batch = document.getElementById("inputBatch").value.trim() || "—";
+    const record = {
+      timestamp: new Date().toISOString(),
+      farm,
+      batch,
+      quickNormal: true,
+      aiDetected: ["healthy"],
+      aiProbs: { healthy: 1 },
+      affectedPct: 0,
+      vetSelected: ["healthy"],
+      agreed: true,
+      decision: "approved",
+      comment: "",
+      photoOverlay: null
+    };
+    await dbAdd("inspections", record);
+    showToast(t("quickNormalToast"));
+    await updateBadges();
+  }
+
   async function saveCurrentInspection() {
     if (!currentPhotoDataUrl) return;
     const farm = document.getElementById("inputFarm").value.trim() || "—";
@@ -384,6 +443,7 @@
       timestamp: new Date().toISOString(),
       farm,
       batch,
+      quickNormal: false,
       aiDetected,
       aiProbs: currentAiResult ? currentAiResult.classMaxProb : {},
       affectedPct: currentAiResult ? currentAiResult.affectedPct : 0,
@@ -396,7 +456,8 @@
 
     await dbAdd("inspections", record);
 
-    if (document.getElementById("chkSaveForTrain").checked && currentRawPhotoDataUrl) {
+    // Silently store clean original image in training bank for future labeling
+    if (currentRawPhotoDataUrl) {
       await dbAdd("trainBank", {
         timestamp: record.timestamp,
         farm,
@@ -405,6 +466,13 @@
         status: agreed ? "confirmed" : "corrected_by_vet",
         rawImage: currentRawPhotoDataUrl
       });
+    }
+
+    // Save highlighted photo locally to phone Downloads if enabled
+    if (document.getElementById("chkAutoSavePhone").checked) {
+      const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const label = vetSelected[0] || "lung";
+      downloadDataUrl(currentPhotoDataUrl, `VetAI_AI_${label}_${ts}.jpg`);
     }
 
     document.getElementById("vetComment").value = "";
@@ -467,10 +535,22 @@
     const vet = document.getElementById("inputVet").value.trim() || "________________";
     const owner = document.getElementById("inputOwner").value.trim() || "________________";
     const supervisor = document.getElementById("inputSupervisor").value.trim() || "________________";
+    const species = document.getElementById("inputSpecies").value.trim() || dict.speciesDefault;
+    const location = document.getElementById("inputLocation").value.trim() || "—";
+    const preOk = document.getElementById("chkPreSlaughterOk").checked;
+    const hasViolation = document.getElementById("chkHasViolation").checked;
+    const violationNote = document.getElementById("inputViolationNote").value.trim();
     const nowStr = new Date().toLocaleString(currentLang === "uk" ? "uk-UA" : currentLang === "pt" ? "pt-BR" : "en-GB");
 
+    const quickNormals = records.filter(r => r.quickNormal).length;
+    const photoRecords = records.filter(r => !r.quickNormal);
+    const decCounts = { approved: 0, trimmed: 0, processing: 0, condemned: 0 };
+    records.forEach(r => {
+      if (decCounts[r.decision] !== undefined) decCounts[r.decision]++;
+    });
+
     let rowsHtml = "";
-    records.forEach((r, idx) => {
+    photoRecords.forEach((r, idx) => {
       const timeStr = new Date(r.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
       const aiTxt = r.aiDetected.length
         ? r.aiDetected.map(c => `${dict.classes[c].short} (${Math.round((r.aiProbs[c] || 0) * 100)}%)`).join(", ")
@@ -484,18 +564,31 @@
           <td>${aiTxt}<br/><small>${dict.affectedArea}: ${r.affectedPct}%</small></td>
           <td><strong>${vetTxt}</strong>${r.comment ? `<br/><small>${escapeHtml(r.comment)}</small>` : ""}</td>
           <td>${decTxt}</td>
-          <td><img src="${r.photoOverlay}" class="act-thumb" alt="lung" /></td>
+          <td>${r.photoOverlay ? `<img src="${r.photoOverlay}" class="act-thumb" alt="lung" />` : "—"}</td>
         </tr>
       `;
     });
 
     let attachmentsHtml = "";
     if (docPhotoUrl) {
-      attachmentsHtml += `<div style="margin-bottom:12px;"><strong>${dict.docPhotoLabel}:</strong><br/><img src="${docPhotoUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
+      attachmentsHtml += `<div style="margin-bottom:10px;"><strong>${dict.docPhotoLabel}:</strong><br/><img src="${docPhotoUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
     }
     if (batchMediaUrl && batchMediaType?.startsWith("image/")) {
-      attachmentsHtml += `<div style="margin-bottom:12px;"><strong>${dict.batchMediaLabel}:</strong><br/><img src="${batchMediaUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
+      attachmentsHtml += `<div style="margin-bottom:10px;"><strong>${dict.batchMediaLabel}:</strong><br/><img src="${batchMediaUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
     }
+
+    const preCheckHtml = `
+      <div class="act-section-title">${dict.actSec1}</div>
+      <div class="act-precheck">
+        <strong>${preOk ? "✅" : "⚠️"}</strong> ${preOk ? dict.preSlaughterOkLabel : dict.preSlaughterNotConfirmed}
+      </div>
+      ${hasViolation ? `
+        <div class="act-violation">
+          <strong>⚠️ ${dict.violationTitle}:</strong> ${escapeHtml(violationNote || "—")}
+          ${violationPhotoUrl ? `<br/><img src="${violationPhotoUrl}" style="max-height:160px;border:1px solid #dc2626;margin-top:6px;"/>` : ""}
+        </div>
+      ` : ""}
+    `;
 
     actEl.innerHTML = `
       <div class="act-header">
@@ -504,12 +597,26 @@
       </div>
       <div class="act-meta">
         <div><strong>${dict.farmLabel}:</strong> ${escapeHtml(farm)}</div>
+        <div><strong>${dict.signOwner}:</strong> ${escapeHtml(owner)}</div>
+        <div><strong>${dict.speciesLabel}:</strong> ${escapeHtml(species)}</div>
         <div><strong>${dict.batchLabel}:</strong> ${escapeHtml(batch)}</div>
         <div><strong>${dict.headCountLabel}:</strong> ${escapeHtml(heads)}</div>
-        <div><strong>${dict.statTotal}:</strong> ${records.length} (${dict.statPathology}: ${withPathology} / ${pathPct}%)</div>
+        <div><strong>${dict.locationLabel}:</strong> ${escapeHtml(location)}</div>
       </div>
+      ${preCheckHtml}
       ${attachmentsHtml}
-      ${records.length === 0 ? `<p>${dict.noRecords}</p>` : `
+      <div class="act-section-title">${dict.actSec2}</div>
+      <div class="act-summary-box">
+        <strong>${dict.statTotal}:</strong> ${records.length}
+        (${dict.quickNormalShort}: ${quickNormals} | ${dict.withPhotoShort}: ${photoRecords.length} | ${dict.statPathology}: ${withPathology} / ${pathPct}%)<br/>
+        <small>
+          ${dict.decisions.approved}: <strong>${decCounts.approved}</strong> |
+          ${dict.decisions.trimmed}: <strong>${decCounts.trimmed}</strong> |
+          ${dict.decisions.processing}: <strong>${decCounts.processing}</strong> |
+          ${dict.decisions.condemned}: <strong>${decCounts.condemned}</strong>
+        </small>
+      </div>
+      ${records.length === 0 ? `<p>${dict.noRecords}</p>` : photoRecords.length === 0 ? "" : `
         <table class="act-table">
           <thead>
             <tr>
@@ -559,10 +666,74 @@
     shareOrDownload(blob, fileName, "text/html");
   }
 
+  async function exportReportPdf() {
+    const actEl = document.getElementById("printableAct");
+    if (!window.html2canvas || !window.jspdf) {
+      window.print();
+      return;
+    }
+    showToast(t("pdfGenerating"));
+    try {
+      const canvas = await window.html2canvas(actEl, {
+        scale: 1.5,
+        backgroundColor: "#ffffff",
+        useCORS: true
+      });
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF("p", "mm", "a4");
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const usableW = pageW - margin * 2;
+      const imgH = (canvas.height * usableW) / canvas.width;
+      const imgData = canvas.toDataURL("image/jpeg", 0.85);
+
+      let heightLeft = imgH;
+      let position = margin;
+      pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
+      heightLeft -= (pageH - margin * 2);
+
+      while (heightLeft > 0) {
+        pdf.addPage();
+        position = margin - (imgH - heightLeft);
+        pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
+        heightLeft -= (pageH - margin * 2);
+      }
+
+      const blob = pdf.output("blob");
+      const fileName = `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`;
+      await shareOrDownload(blob, fileName, "application/pdf");
+    } catch (err) {
+      showToast("PDF error: " + err.message);
+    }
+  }
+
   async function exportTrainingBank() {
     const items = await dbGetAll("trainBank");
     if (!items.length) {
       showToast("0");
+      return;
+    }
+    if (window.JSZip) {
+      const zip = new window.JSZip();
+      const meta = [];
+      items.forEach((it, idx) => {
+        const folder = (it.vetLabels && it.vetLabels[0]) || "unlabeled";
+        const fname = `${folder}/lung_${String(idx + 1).padStart(4, "0")}_${it.status}.jpg`;
+        const b64 = (it.rawImage || "").split(",")[1];
+        if (b64) zip.file(fname, b64, { base64: true });
+        meta.push({
+          file: fname,
+          timestamp: it.timestamp,
+          farm: it.farm,
+          aiDetected: it.aiDetected,
+          vetLabels: it.vetLabels,
+          status: it.status
+        });
+      });
+      zip.file("labels.json", JSON.stringify(meta, null, 2));
+      const blob = await zip.generateAsync({ type: "blob" });
+      await shareOrDownload(blob, `VetAI_Train_${items.length}img_${new Date().toISOString().slice(0, 10)}.zip`, "application/zip");
       return;
     }
     const payload = {
@@ -631,7 +802,31 @@
         : `<img src="${batchMediaUrl}" alt="batch" />`;
     });
 
+    document.getElementById("inputViolationPhoto").addEventListener("change", async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      violationPhotoUrl = await readFileAsDataUrl(f);
+      document.getElementById("violationPhotoPreview").innerHTML = `<img src="${violationPhotoUrl}" alt="violation" />`;
+    });
+    document.getElementById("btnGetGps").addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        showToast("GPS unsupported");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const coords = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+          const el = document.getElementById("inputLocation");
+          el.value = coords;
+          localStorage.setItem("vetai_inputLocation", coords);
+          showToast("GPS OK");
+        },
+        () => showToast("GPS unavailable")
+      );
+    });
+
     // Camera & controls
+    document.getElementById("btnQuickNormal").addEventListener("click", saveQuickNormal);
     document.getElementById("btnToggleCam").addEventListener("click", () => {
       if (cameraStream) stopCamera();
       else startCamera();
@@ -657,7 +852,8 @@
     });
 
     document.getElementById("btnSaveInspection").addEventListener("click", saveCurrentInspection);
-    document.getElementById("btnPrintPdf").addEventListener("click", () => window.print());
+    document.getElementById("btnPrintPdf").addEventListener("click", exportReportPdf);
+    document.getElementById("btnPrintNative").addEventListener("click", () => window.print());
     document.getElementById("btnExportHtml").addEventListener("click", exportReportHtml);
     document.getElementById("btnExportTrain").addEventListener("click", exportTrainingBank);
     document.getElementById("btnClearShift").addEventListener("click", async () => {

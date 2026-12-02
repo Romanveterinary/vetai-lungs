@@ -444,3 +444,65 @@ textarea { resize: vertical; margin-top: 10px; }
   .container { max-width: 100%; padding: 0; }
   .printable-act { border: none; padding: 0; box-shadow: none; }
 }
+
+/* Simplified shift pre-check, violations & quick normal */
+.input-with-btn { display: flex; gap: 6px; }
+.input-with-btn input { flex: 1; min-width: 0; }
+.precheck-card {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.precheck-card .train-check { margin-top: 6px; }
+.precheck-ok { color: #a7f3d0; }
+.precheck-warn { color: #fde68a; }
+.violation-box {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--warn);
+}
+.quick-normal-bar { margin-top: 10px; }
+.quick-normal-bar .full-width { margin-top: 0; }
+.more-tools {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.more-tools summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  user-select: none;
+}
+.act-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+  margin: 14px 0 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid #d1d5db;
+}
+.act-precheck {
+  font-size: 12px;
+  background: #f0fdf4;
+  border-left: 3px solid #16a34a;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.act-violation {
+  font-size: 12px;
+  background: #fef2f2;
+  border-left: 3px solid #dc2626;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.act-summary-box {
+  font-size: 12px;
+  background: #f3f4f6;
+  padding: 8px 10px;
+  border-radius: 4px;
+  margin-bottom: 10px;
+}

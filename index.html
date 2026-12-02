@@ -8,6 +8,9 @@
   <meta name="theme-color" content="#0f172a" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+  <script src="lib/html2canvas.min.js"></script>
+  <script src="lib/jspdf.umd.min.js"></script>
+  <script src="lib/jszip.min.js"></script>
 </head>
 <body>
   <header class="topbar no-print">
@@ -73,18 +76,51 @@
             <span data-i18n="supervisorLabel">Старший зміни</span>
             <input type="text" id="inputSupervisor" data-i18n-placeholder="supervisorPlaceholder" placeholder="ПІБ старшого зміни" />
           </label>
+          <label class="field">
+            <span data-i18n="speciesLabel">Вид тварин</span>
+            <input type="text" id="inputSpecies" data-i18n-placeholder="speciesPlaceholder" placeholder="Товарні свині" />
+          </label>
+          <label class="field">
+            <span data-i18n="locationLabel">Локація / Забійний пункт</span>
+            <div class="input-with-btn">
+              <input type="text" id="inputLocation" data-i18n-placeholder="locationPlaceholder" placeholder="Назва пункту або GPS" />
+              <button type="button" class="btn btn-secondary" id="btnGetGps" title="GPS">📍</button>
+            </div>
+          </label>
+        </div>
+
+        <div class="precheck-card">
+          <label class="train-check precheck-ok">
+            <input type="checkbox" id="chkPreSlaughterOk" checked />
+            <span data-i18n="preSlaughterOkLabel">Передзабійний огляд: тварини оглянуто, t° у межах фізіологічної норми, відпочинок 8 год та достатній водопій забезпечено</span>
+          </label>
+
+          <label class="train-check precheck-warn">
+            <input type="checkbox" id="chkHasViolation" />
+            <span data-i18n="hasViolationLabel">Є зауваження / порушення при прийманні (фотофіксація)</span>
+          </label>
+
+          <div id="violationBox" class="violation-box hidden">
+            <textarea id="inputViolationNote" rows="2" data-i18n-placeholder="violationPlaceholder" placeholder="Опишіть порушення (напр.: бруд, ознаки теплового стресу, травми, відсутній водопій)..."></textarea>
+            <div class="attach-box" style="margin-top:8px;">
+              <div class="attach-title" data-i18n="violationPhotoLabel">Фотофіксація порушення</div>
+              <input type="file" id="inputViolationPhoto" accept="image/*" hidden />
+              <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputViolationPhoto').click()" data-i18n="chooseViolationPhoto">📷 Зробити / додати фото порушення</button>
+              <div id="violationPhotoPreview" class="thumb-preview"></div>
+            </div>
+          </div>
         </div>
 
         <div class="media-attach-grid">
           <div class="attach-box">
             <div class="attach-title" data-i18n="docPhotoLabel">Фото супровідних документів</div>
-            <input type="file" id="inputDocPhoto" accept="image/*" capture="environment" hidden />
+            <input type="file" id="inputDocPhoto" accept="image/*" hidden />
             <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputDocPhoto').click()" data-i18n="chooseFile">Додати фото/відео</button>
             <div id="docPhotoPreview" class="thumb-preview"></div>
           </div>
           <div class="attach-box">
             <div class="attach-title" data-i18n="batchMediaLabel">Фото / відео партії (бодікамера)</div>
-            <input type="file" id="inputBatchMedia" accept="image/*,video/*" capture="environment" hidden />
+            <input type="file" id="inputBatchMedia" accept="image/*,video/*" hidden />
             <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputBatchMedia').click()" data-i18n="chooseFile">Додати фото/відео</button>
             <div id="batchMediaPreview" class="thumb-preview"></div>
           </div>
@@ -116,12 +152,18 @@
             <div id="countdownOverlay" class="countdown hidden">3</div>
           </div>
 
+          <div class="quick-normal-bar">
+            <button type="button" class="btn btn-success btn-lg full-width" id="btnQuickNormal">
+              ✅ <span data-i18n="quickNormalBtn">+1 Норма (без фото)</span>
+            </button>
+          </div>
+
           <div class="controls-bar">
             <button type="button" class="btn btn-secondary" id="btnToggleCam">📷 <span data-i18n="startCamera">Камера</span></button>
             <button type="button" class="btn btn-primary btn-lg hidden" id="btnCapture">📸 <span data-i18n="takePhoto">Фото</span></button>
             <button type="button" class="btn btn-secondary hidden" id="btnVoice">🎙️ <span data-i18n="voiceBtn">Голос: «Фото»</span></button>
             <button type="button" class="btn btn-secondary hidden" id="btnTimer">⏱️ <span data-i18n="timerBtn">Авто 3с</span></button>
-            <input type="file" id="inputLungFile" accept="image/*" capture="environment" hidden />
+            <input type="file" id="inputLungFile" accept="image/*" hidden />
             <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputLungFile').click()">🖼️ <span data-i18n="uploadPhoto">З галереї</span></button>
           </div>
 
@@ -168,8 +210,8 @@
           <textarea id="vetComment" rows="2" data-i18n-placeholder="commentPlaceholder" placeholder="Короткий коментар лікаря (необов'язково)..."></textarea>
 
           <label class="train-check">
-            <input type="checkbox" id="chkSaveForTrain" checked />
-            <span data-i18n="saveForTrainLabel">Зберегти фото в банк донавчання моделі</span>
+            <input type="checkbox" id="chkAutoSavePhone" checked />
+            <span data-i18n="autoSavePhoneLabel">Зберігати підсвічене фото на телефон (оригінал автоматично йде у папку навчання)</span>
           </label>
 
           <button type="button" class="btn btn-success btn-lg full-width" id="btnSaveInspection" disabled>
@@ -224,11 +266,17 @@
             <span data-i18n="commissionToggle">Комісійний акт (додати підписи Власника бійні та Старшого зміни)</span>
           </label>
           <div class="actions-row wrap">
-            <button type="button" class="btn btn-primary" id="btnPrintPdf">🖨️ <span data-i18n="printPdfBtn">Друкувати / Зберегти PDF</span></button>
-            <button type="button" class="btn btn-secondary" id="btnExportHtml">📤 <span data-i18n="exportHtmlBtn">Перекинути файлом керівництву</span></button>
-            <button type="button" class="btn btn-secondary" id="btnExportTrain">🧠 <span data-i18n="exportTrainBtn">Вивантажити банк донавчання</span></button>
-            <button type="button" class="btn btn-danger-outline" id="btnClearShift">🗑️ <span data-i18n="clearShiftBtn">Нова зміна</span></button>
+            <button type="button" class="btn btn-primary btn-lg" id="btnPrintPdf">📄 <span data-i18n="printPdfBtn">Зберегти Акт (PDF)</span></button>
           </div>
+          <details class="more-tools">
+            <summary data-i18n="moreToolsLabel">⚙️ Додатково / Папка навчання (.zip)</summary>
+            <div class="actions-row wrap" style="margin-top:10px;">
+              <button type="button" class="btn btn-secondary" id="btnExportTrain">📦 <span data-i18n="exportTrainBtn">Завантажити папку навчання (.zip)</span></button>
+              <button type="button" class="btn btn-secondary" id="btnExportHtml">📤 <span data-i18n="exportHtmlBtn">Перекинути HTML-файлом</span></button>
+              <button type="button" class="btn btn-secondary" id="btnPrintNative">🖨️ <span data-i18n="printNativeBtn">Друк через браузер</span></button>
+              <button type="button" class="btn btn-danger-outline" id="btnClearShift">🗑️ <span data-i18n="clearShiftBtn">Нова зміна</span></button>
+            </div>
+          </details>
         </div>
       </div>
 
