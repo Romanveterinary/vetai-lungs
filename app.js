@@ -679,6 +679,64 @@
     shareOrDownload(blob, fileName, "text/html");
   }
 
+  function findWhiteRowCut(ctx, width, startY, minY) {
+    const stepX = Math.max(1, Math.floor(width / 160));
+    for (let y = startY; y >= minY; y--) {
+      const row = ctx.getImageData(0, y, width, 1).data;
+      let isWhite = true;
+      for (let x = 0; x < width; x += stepX) {
+        const i = x * 4;
+        if (row[i] < 242 || row[i + 1] < 242 || row[i + 2] < 242) {
+          isWhite = false;
+          break;
+        }
+      }
+      if (isWhite) return y;
+    }
+    return startY;
+  }
+
+  async function renderElementToPdf(el, filename) {
+    const canvas = await window.html2canvas(el, {
+      scale: 1.5,
+      backgroundColor: "#ffffff",
+      useCORS: true
+    });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF("p", "mm", "a4");
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const margin = 8;
+    const usableW = pageW - margin * 2;
+    const usableH = pageH - margin * 2;
+    const sliceMaxH = Math.floor((canvas.width * usableH) / usableW);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    let y = 0;
+    let pageIdx = 0;
+    while (y < canvas.height) {
+      let cutY = Math.min(canvas.height, y + sliceMaxH);
+      if (cutY < canvas.height) {
+        cutY = findWhiteRowCut(ctx, canvas.width, cutY, Math.max(y + 40, cutY - 180));
+        if (cutY <= y) cutY = Math.min(canvas.height, y + sliceMaxH);
+      }
+      const sliceH = cutY - y;
+      const sliceCanvas = document.createElement("canvas");
+      sliceCanvas.width = canvas.width;
+      sliceCanvas.height = sliceH;
+      sliceCanvas.getContext("2d").drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+
+      if (pageIdx > 0) pdf.addPage();
+      const renderH = (sliceH * usableW) / canvas.width;
+      pdf.addImage(sliceCanvas.toDataURL("image/jpeg", 0.86), "JPEG", margin, margin, usableW, renderH);
+      y = cutY;
+      pageIdx++;
+    }
+
+    const blob = pdf.output("blob");
+    await shareOrDownload(blob, filename, "application/pdf");
+  }
+
   async function exportReportPdf() {
     const actEl = document.getElementById("printableAct");
     if (!window.html2canvas || !window.jspdf) {
@@ -687,35 +745,7 @@
     }
     showToast(t("pdfGenerating"));
     try {
-      const canvas = await window.html2canvas(actEl, {
-        scale: 1.5,
-        backgroundColor: "#ffffff",
-        useCORS: true
-      });
-      const { jsPDF } = window.jspdf;
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const margin = 8;
-      const usableW = pageW - margin * 2;
-      const imgH = (canvas.height * usableW) / canvas.width;
-      const imgData = canvas.toDataURL("image/jpeg", 0.85);
-
-      let heightLeft = imgH;
-      let position = margin;
-      pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
-      heightLeft -= (pageH - margin * 2);
-
-      while (heightLeft > 0) {
-        pdf.addPage();
-        position = margin - (imgH - heightLeft);
-        pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
-        heightLeft -= (pageH - margin * 2);
-      }
-
-      const blob = pdf.output("blob");
-      const fileName = `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`;
-      await shareOrDownload(blob, fileName, "application/pdf");
+      await renderElementToPdf(actEl, `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch (err) {
       showToast("PDF error: " + err.message);
     }
@@ -1279,28 +1309,7 @@
       wrap.innerHTML = html;
       document.body.appendChild(wrap);
       try {
-        const canvas = await window.html2canvas(wrap, { scale: 1.5, backgroundColor: "#ffffff" });
-        const { jsPDF } = window.jspdf;
-        const pdf = new jsPDF("p", "mm", "a4");
-        const pageW = pdf.internal.pageSize.getWidth();
-        const pageH = pdf.internal.pageSize.getHeight();
-        const margin = 8;
-        const usableW = pageW - margin * 2;
-        const imgH = (canvas.height * usableW) / canvas.width;
-        const imgData = canvas.toDataURL("image/jpeg", 0.85);
-
-        let heightLeft = imgH;
-        let position = margin;
-        pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
-        heightLeft -= (pageH - margin * 2);
-        while (heightLeft > 0) {
-          pdf.addPage();
-          position = margin - (imgH - heightLeft);
-          pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
-          heightLeft -= (pageH - margin * 2);
-        }
-        const blob = pdf.output("blob");
-        await shareOrDownload(blob, `VetAI_Case_${new Date().toISOString().slice(0, 10)}.pdf`, "application/pdf");
+        await renderElementToPdf(wrap, `VetAI_Case_${new Date().toISOString().slice(0, 10)}.pdf`);
       } finally {
         wrap.remove();
       }
