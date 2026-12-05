@@ -311,10 +311,6 @@
               <button type="button" class="btn btn-secondary" id="btnToggleKeyVis">👁️</button>
             </div>
           </label>
-          <label class="train-check">
-            <input type="checkbox" id="chkExpertSearch" checked />
-            <span data-i18n="expertSearchLabel">Пошук у верифікованих базах та атласах (zakon.rada.gov.ua, EUR-Lex, FAO, USDA FSIS, WOAH)</span>
-          </label>
           <div class="actions-row end" style="margin-top:10px;">
             <button type="button" class="btn btn-primary" id="btnSaveApiKey" data-i18n="saveKeyBtn">Зберегти ключ локально</button>
           </div>
@@ -349,6 +345,10 @@
 
           <div class="temp-panel">
             <label class="train-check" style="margin-top:0;">
+              <input type="checkbox" id="chkExpertSearch" checked />
+              <span data-i18n="expertSearchShort">🌐 Пошук у базах (Закон / Атласи)</span>
+            </label>
+            <label class="train-check" style="margin-top:6px;">
               <input type="checkbox" id="chkUseTemp" />
               <span data-i18n="useTempLabel">🌡️ Врахувати температуру тіла (передзабійний огляд)</span>
             </label>

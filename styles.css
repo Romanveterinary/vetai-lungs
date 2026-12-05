@@ -648,3 +648,42 @@ textarea { resize: vertical; margin-top: 10px; }
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.05); }
 }
+
+/* Robot reading book thinking animation */
+.bot-thinking-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid var(--primary);
+  border-radius: 10px;
+  align-self: flex-start;
+  max-width: 92%;
+}
+.robot-reader {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 26px;
+}
+.robot-head {
+  display: inline-block;
+  animation: robotNod 1.4s ease-in-out infinite;
+}
+.book-pages {
+  display: inline-block;
+  font-size: 22px;
+  animation: bookFlip 1.1s ease-in-out infinite;
+}
+@keyframes robotNod {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(-6deg); }
+}
+@keyframes bookFlip {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.18) rotate(8deg); }
+}
+.thinking-meta { display: flex; flex-direction: column; gap: 2px; }
+.thinking-status { font-weight: 700; font-size: 13px; color: #bae6fd; }
+.thinking-timer { font-size: 11px; color: var(--muted); }

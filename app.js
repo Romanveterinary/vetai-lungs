@@ -1152,10 +1152,34 @@
       btnSend.disabled = true;
 
       const typingDiv = document.createElement("div");
-      typingDiv.className = "chat-msg bot";
-      typingDiv.textContent = `⏳ ${t("expertThinking")}`;
+      typingDiv.className = "bot-thinking-box";
+      typingDiv.innerHTML = `
+        <div class="robot-reader">
+          <span class="robot-head">🤖</span>
+          <span class="book-pages">📖</span>
+        </div>
+        <div class="thinking-meta">
+          <div class="thinking-status" id="thinkingStatusTxt">Експерт вивчає випадок...</div>
+          <div class="thinking-timer" id="thinkingTimerTxt">0 с / до 120 с</div>
+        </div>
+      `;
       chatLog.appendChild(typingDiv);
       chatLog.scrollTop = chatLog.scrollHeight;
+
+      const phases = [
+        "Вивчаю фото та анамнез...",
+        "Гортаю Наказ №28 та Закон №3447-IV...",
+        "Звіряю з атласами FAO / USDA / WOAH...",
+        "Формую санітарний вердикт..."
+      ];
+      let sec = 0;
+      const thinkTimer = setInterval(() => {
+        sec++;
+        const stEl = typingDiv.querySelector("#thinkingStatusTxt");
+        const tmEl = typingDiv.querySelector("#thinkingTimerTxt");
+        if (tmEl) tmEl.textContent = `${sec} с / до 120 с`;
+        if (stEl) stEl.textContent = phases[Math.min(phases.length - 1, Math.floor(sec / 7))];
+      }, 1000);
 
       const speciesKey = document.getElementById("expertSpecies").value;
       const tempInfo = chkTemp.checked
@@ -1174,6 +1198,7 @@
           tempInfo,
           useSearch: chkSearch.checked
         });
+        clearInterval(thinkTimer);
         typingDiv.remove();
         expertHistory.push({ role: "user", parts: res.userParts });
         expertHistory.push({ role: "model", parts: [{ text: res.replyText }] });
@@ -1198,6 +1223,7 @@
           });
         }
       } catch (err) {
+        clearInterval(thinkTimer);
         typingDiv.remove();
         if (err.message === "NO_API_KEY") {
           keyBox.classList.remove("hidden");

@@ -263,7 +263,7 @@ ${kb.inspectionProtocolSummary || ""}
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    const timeoutId = setTimeout(() => controller.abort(), 120000);
     let resp;
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -275,7 +275,7 @@ ${kb.inspectionProtocolSummary || ""}
       });
     } catch (err) {
       if (err.name === "AbortError") {
-        throw new Error("Таймаут очікування (45 с). Перевірте інтернет або спробуйте модель hydrogen.");
+        throw new Error("Таймаут очікування (120 с). Спробуйте вимкнути пошук у мережі або повторити запит.");
       }
       throw err;
     } finally {
