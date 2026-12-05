@@ -42,6 +42,7 @@
       <span data-i18n="tabReport">3. Звіт зміни</span>
       <span class="badge" id="reportCountBadge">0</span>
     </button>
+    <button class="tab-btn" data-tab="expert" data-i18n="tabExpert">4. Експерт</button>
   </nav>
 
   <main class="container">
@@ -217,6 +218,9 @@
           <button type="button" class="btn btn-success btn-lg full-width" id="btnSaveInspection" disabled>
             ✅ <span data-i18n="saveInspectionBtn">Зафіксувати в звіт зміни</span>
           </button>
+          <button type="button" class="btn btn-secondary full-width" id="btnAskExpertFromInspect" disabled>
+            🤖 <span data-i18n="askExpertFromInspectBtn">Порадитися з експертом по цьому фото</span>
+          </button>
         </div>
       </div>
     </section>
@@ -283,6 +287,93 @@
       <!-- Printable Official Act -->
       <div class="card printable-act" id="printableAct"></div>
     </section>
+
+    <!-- TAB 4: VETERINARY SANITARY EXPERT BOT -->
+    <section id="tab-expert" class="tab-panel no-print">
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h2 data-i18n="expertHeader">Супер-експерт ветсанекспертизи</h2>
+            <p class="hint" data-i18n="expertHint">Усі забійні тварини. Спочатку уточнює анамнез, потім дає висновок із посиланням на верифіковане законодавство.</p>
+          </div>
+          <div class="actions-row" style="margin-top:0;">
+            <button type="button" class="btn btn-secondary" id="btnToggleKeyBox">🔑 <span data-i18n="apiKeyBtn">API-ключ</span></button>
+            <button type="button" class="btn btn-secondary" id="btnExpertClear">🧹 <span data-i18n="newCaseBtn">Новий випадок</span></button>
+          </div>
+        </div>
+
+        <!-- Private API Key Settings Box (stored only in localStorage) -->
+        <div id="expertKeyBox" class="key-box hidden">
+          <div class="form-grid">
+            <label class="field">
+              <span data-i18n="apiKeyLabel">Ваш платний Gemini API Key (зберігається тільки на цьому пристрої)</span>
+              <div class="input-with-btn">
+                <input type="password" id="inputGeminiKey" placeholder="AIzaSy..." autocomplete="off" />
+                <button type="button" class="btn btn-secondary" id="btnToggleKeyVis">👁️</button>
+              </div>
+            </label>
+            <label class="field">
+              <span data-i18n="modelSelectLabel">Модель експерта</span>
+              <select id="selectGeminiModel">
+                <option value="gemini-2.5-flash">gemini-2.5-flash (Швидко для цеху)</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro (Складні випадки)</option>
+              </select>
+            </label>
+          </div>
+          <label class="train-check">
+            <input type="checkbox" id="chkExpertSearch" checked />
+            <span data-i18n="expertSearchLabel">Пошук у верифікованих базах та атласах (zakon.rada.gov.ua, EUR-Lex, FAO, USDA FSIS, WOAH)</span>
+          </label>
+          <div class="actions-row end" style="margin-top:10px;">
+            <button type="button" class="btn btn-primary" id="btnSaveApiKey" data-i18n="saveKeyBtn">Зберегти ключ локально</button>
+          </div>
+        </div>
+
+        <!-- Patient / Species & Optional Temperature Factor -->
+        <div class="expert-context-bar">
+          <label class="field" style="min-width:170px;">
+            <span data-i18n="speciesLabel">Вид тварин</span>
+            <select id="expertSpecies">
+              <option value="pigs">🐖 Свині</option>
+              <option value="cattle">🐄 ВРХ</option>
+              <option value="small_ruminants">🐑 ДРХ (вівці/кози)</option>
+              <option value="horses">🐎 Коні</option>
+              <option value="poultry">🐔 Птиця</option>
+              <option value="rabbits">🐇 Кролі</option>
+            </select>
+          </label>
+
+          <div class="temp-panel">
+            <label class="train-check" style="margin-top:0;">
+              <input type="checkbox" id="chkUseTemp" />
+              <span data-i18n="useTempLabel">🌡️ Врахувати температуру тіла (передзабійний огляд)</span>
+            </label>
+            <div id="tempControls" class="temp-controls hidden">
+              <div class="temp-method-row">
+                <label><input type="radio" name="tempMethod" value="rectal" checked /> <span data-i18n="tempRectal">Ректально / клоака</span></label>
+                <label><input type="radio" name="tempMethod" value="pyrometer" /> <span data-i18n="tempPyrometer">Пірометром (поверхня)</span></label>
+              </div>
+              <div class="temp-slider-row">
+                <input type="range" id="inputTempSlider" min="34.0" max="43.5" step="0.1" value="39.0" />
+                <span class="temp-badge" id="tempValBadge">39.0 °C</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chat Log -->
+        <div id="expertChatLog" class="expert-chat-log"></div>
+
+        <!-- Media Preview + Composer -->
+        <div id="expertMediaPreview" class="expert-media-preview hidden"></div>
+        <div class="expert-composer">
+          <input type="file" id="inputExpertMedia" accept="image/*,video/*" hidden />
+          <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputExpertMedia').click()" title="Фото або відео до 10 с">📎 <span data-i18n="attachMediaBtn">Фото / Відео (≤10с)</span></button>
+          <textarea id="expertInput" rows="2" data-i18n-placeholder="expertInputPlaceholder" placeholder="Опишіть випадок або дайте відповідь на питання експерта..."></textarea>
+          <button type="button" class="btn btn-primary" id="btnExpertSend">➤</button>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div id="toast" class="toast hidden"></div>
@@ -297,6 +388,8 @@
   </div>
 
   <script src="i18n.js"></script>
+  <script src="vet-law-kb.js"></script>
+  <script src="expert-bot.js"></script>
   <script src="ai-engine.js"></script>
   <script src="app.js"></script>
 </body>

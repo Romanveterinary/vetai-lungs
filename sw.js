@@ -1,9 +1,11 @@
-const CACHE_NAME = "vetai-lungs-v4";
+const CACHE_NAME = "vetai-lungs-v5";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./i18n.js",
+  "./vet-law-kb.js",
+  "./expert-bot.js",
   "./ai-engine.js",
   "./app.js",
   "./manifest.json",

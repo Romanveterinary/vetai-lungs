@@ -324,6 +324,7 @@
     }
 
     document.getElementById("btnSaveInspection").disabled = false;
+    document.getElementById("btnAskExpertFromInspect").disabled = false;
     renderChecklist();
     renderRecommendations();
   }
@@ -874,6 +875,7 @@
     });
 
     applyTranslations();
+    initExpertBotUI();
 
     // Load ONNX Model
     const dot = document.getElementById("modelDot");
@@ -892,4 +894,187 @@
       navigator.serviceWorker.register("sw.js").catch(() => {});
     }
   });
+
+  function initExpertBotUI() {
+    if (!window.VetAIExpert) return;
+
+    let expertHistory = [];
+    let pendingMedia = null;
+
+    const keyBox = document.getElementById("expertKeyBox");
+    const keyInput = document.getElementById("inputGeminiKey");
+    const modelSel = document.getElementById("selectGeminiModel");
+    const chkSearch = document.getElementById("chkExpertSearch");
+    const chatLog = document.getElementById("expertChatLog");
+    const mediaPreview = document.getElementById("expertMediaPreview");
+    const expertInput = document.getElementById("expertInput");
+    const btnSend = document.getElementById("btnExpertSend");
+
+    keyInput.value = window.VetAIExpert.getApiKey();
+    modelSel.value = window.VetAIExpert.getModel();
+
+    if (!window.VetAIExpert.getApiKey()) {
+      keyBox.classList.remove("hidden");
+    }
+
+    document.getElementById("btnToggleKeyBox").addEventListener("click", () => {
+      keyBox.classList.toggle("hidden");
+    });
+    document.getElementById("btnToggleKeyVis").addEventListener("click", () => {
+      keyInput.type = keyInput.type === "password" ? "text" : "password";
+    });
+    document.getElementById("btnSaveApiKey").addEventListener("click", () => {
+      window.VetAIExpert.setApiKey(keyInput.value);
+      window.VetAIExpert.setModel(modelSel.value);
+      keyBox.classList.add("hidden");
+      showToast(t("keySavedToast"));
+    });
+
+    // Optional temperature slider (ignored completely unless checkbox is checked)
+    const chkTemp = document.getElementById("chkUseTemp");
+    const tempControls = document.getElementById("tempControls");
+    const tempSlider = document.getElementById("inputTempSlider");
+    const tempBadge = document.getElementById("tempValBadge");
+    chkTemp.addEventListener("change", () => {
+      tempControls.classList.toggle("hidden", !chkTemp.checked);
+    });
+    tempSlider.addEventListener("input", () => {
+      tempBadge.textContent = `${Number(tempSlider.value).toFixed(1)} °C`;
+    });
+
+    function appendChatMsg(role, text, sources = [], mediaNote = "") {
+      const div = document.createElement("div");
+      div.className = `chat-msg ${role}`;
+      div.textContent = mediaNote ? `[${mediaNote}]\n${text}` : text;
+
+      if (sources && sources.length > 0) {
+        const srcDiv = document.createElement("div");
+        srcDiv.className = "chat-sources";
+        srcDiv.innerHTML = `<strong>${escapeHtml(t("expertSourcesLabel"))}:</strong><br/>`;
+        sources.forEach(s => {
+          const a = document.createElement("a");
+          a.href = s.uri;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = s.title || s.uri;
+          srcDiv.appendChild(a);
+        });
+        div.appendChild(srcDiv);
+      }
+      chatLog.appendChild(div);
+      chatLog.scrollTop = chatLog.scrollHeight;
+    }
+
+    function renderPendingMedia() {
+      if (!pendingMedia) {
+        mediaPreview.classList.add("hidden");
+        mediaPreview.innerHTML = "";
+        return;
+      }
+      mediaPreview.classList.remove("hidden");
+      const thumb = pendingMedia.kind === "video"
+        ? `<video src="${pendingMedia.previewUrl}" muted playsinline></video>`
+        : `<img src="${pendingMedia.previewUrl}" alt="media" />`;
+      mediaPreview.innerHTML = `
+        ${thumb}
+        <span style="flex:1;">${escapeHtml(pendingMedia.note || (pendingMedia.kind === "video" ? "Video" : "Photo"))}</span>
+        <button type="button" class="btn btn-secondary" id="btnRemoveExpertMedia">✖</button>
+      `;
+      document.getElementById("btnRemoveExpertMedia").addEventListener("click", () => {
+        pendingMedia = null;
+        renderPendingMedia();
+      });
+    }
+
+    document.getElementById("inputExpertMedia").addEventListener("change", async e => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        showToast("⏳");
+        pendingMedia = await window.VetAIExpert.prepareMediaFromFile(f);
+        renderPendingMedia();
+      } catch (err) {
+        showToast(err.message);
+      }
+      e.target.value = "";
+    });
+
+    document.getElementById("btnExpertClear").addEventListener("click", () => {
+      expertHistory = [];
+      pendingMedia = null;
+      renderPendingMedia();
+      chatLog.innerHTML = "";
+      appendChatMsg("bot", t("expertWelcome"));
+    });
+
+    document.getElementById("btnAskExpertFromInspect").addEventListener("click", () => {
+      const imgData = currentRawPhotoDataUrl || currentPhotoDataUrl;
+      if (!imgData) return;
+      pendingMedia = window.VetAIExpert.prepareMediaFromDataUrl(imgData);
+      renderPendingMedia();
+      const dict = window.VETAI_I18N[currentLang];
+      const selected = Array.from(checkedClasses).map(c => dict.classes[c]?.short || c).join(", ") || "—";
+      const area = document.getElementById("affectedAreaVal").textContent || "0%";
+      expertInput.value = `Огляд легень (свиня). Попередній вибір: ${selected}. Площа уражень за ШІ: ${area}. Підкажи, що ще уточнити/перевірити та яке рішення по Наказу №28?`;
+      document.getElementById("expertSpecies").value = "pigs";
+      switchTab("expert");
+    });
+
+    async function handleSend() {
+      if (!navigator.onLine) {
+        showToast(t("expertOfflineMsg"));
+        return;
+      }
+      const text = expertInput.value.trim();
+      if (!text && !pendingMedia) return;
+
+      const mediaToSend = pendingMedia;
+      pendingMedia = null;
+      renderPendingMedia();
+      expertInput.value = "";
+
+      appendChatMsg("user", text || "📎", [], mediaToSend?.note || (mediaToSend ? "Фото/Відео" : ""));
+      btnSend.disabled = true;
+
+      const tempInfo = chkTemp.checked
+        ? {
+            value: Number(tempSlider.value).toFixed(1),
+            method: document.querySelector('input[name="tempMethod"]:checked')?.value || "rectal"
+          }
+        : null;
+
+      try {
+        const res = await window.VetAIExpert.sendChat({
+          history: expertHistory,
+          userText: text,
+          media: mediaToSend,
+          speciesKey: document.getElementById("expertSpecies").value,
+          tempInfo,
+          useSearch: chkSearch.checked
+        });
+        expertHistory.push({ role: "user", parts: res.userParts });
+        expertHistory.push({ role: "model", parts: [{ text: res.replyText }] });
+        appendChatMsg("bot", res.replyText, res.sources);
+      } catch (err) {
+        if (err.message === "NO_API_KEY") {
+          keyBox.classList.remove("hidden");
+          appendChatMsg("bot", t("expertNoKeyErr"));
+        } else {
+          appendChatMsg("bot", `⚠️ ${err.message}`);
+        }
+      } finally {
+        btnSend.disabled = false;
+      }
+    }
+
+    btnSend.addEventListener("click", handleSend);
+    expertInput.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+
+    appendChatMsg("bot", t("expertWelcome"));
+  }
 })();
