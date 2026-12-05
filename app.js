@@ -962,6 +962,10 @@
     if ([...modelSel.options].some(o => o.value === window.VetAIExpert.getModel())) {
       modelSel.value = window.VetAIExpert.getModel();
     }
+    modelSel.addEventListener("change", () => {
+      window.VetAIExpert.setModel(modelSel.value);
+      showToast(modelSel.value);
+    });
 
     document.getElementById("btnRefreshModels").addEventListener("click", async () => {
       window.VetAIExpert.setApiKey(keyInput.value);
@@ -1147,6 +1151,12 @@
       appendChatMsg("user", text || "📎", [], mediaToSend?.note || (mediaToSend ? "Фото/Відео" : ""));
       btnSend.disabled = true;
 
+      const typingDiv = document.createElement("div");
+      typingDiv.className = "chat-msg bot";
+      typingDiv.textContent = `⏳ ${t("expertThinking")}`;
+      chatLog.appendChild(typingDiv);
+      chatLog.scrollTop = chatLog.scrollHeight;
+
       const speciesKey = document.getElementById("expertSpecies").value;
       const tempInfo = chkTemp.checked
         ? {
@@ -1164,6 +1174,7 @@
           tempInfo,
           useSearch: chkSearch.checked
         });
+        typingDiv.remove();
         expertHistory.push({ role: "user", parts: res.userParts });
         expertHistory.push({ role: "model", parts: [{ text: res.replyText }] });
         appendChatMsg("bot", res.replyText, res.sources);
@@ -1187,6 +1198,7 @@
           });
         }
       } catch (err) {
+        typingDiv.remove();
         if (err.message === "NO_API_KEY") {
           keyBox.classList.remove("hidden");
           appendChatMsg("bot", t("expertNoKeyErr"));
@@ -1203,6 +1215,68 @@
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         handleSend();
+      }
+    });
+
+    document.getElementById("btnExportExpertPdf").addEventListener("click", async () => {
+      if (!currentCaseLog.length) {
+        showToast("0");
+        return;
+      }
+      if (!window.html2canvas || !window.jspdf) return;
+      showToast(t("pdfGenerating"));
+
+      const speciesLabel = document.getElementById("expertSpecies").selectedOptions[0]?.textContent || "";
+      const tempTxt = chkTemp.checked
+        ? `${Number(tempSlider.value).toFixed(1)} °C (${document.querySelector('input[name="tempMethod"]:checked')?.value || "rectal"})`
+        : "—";
+
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "position:fixed;left:-9999px;top:0;width:780px;background:#fff;color:#111827;padding:24px;font-family:Arial,sans-serif;font-size:13px;line-height:1.45;";
+      let html = `<h2 style="margin:0 0 6px;border-bottom:2px solid #111;padding-bottom:6px;">VetAI — Висновок ветеринарно-санітарного експерта</h2>`;
+      html += `<div style="margin-bottom:12px;color:#374151;"><strong>Випадок:</strong> ${escapeHtml(currentCaseId)} | <strong>Вид:</strong> ${escapeHtml(speciesLabel)} | <strong>Температура:</strong> ${escapeHtml(tempTxt)}</div>`;
+
+      currentCaseLog.forEach(ent => {
+        const imgs = (ent.mediaParts || [])
+          .filter(mp => mp.mimeType.startsWith("image/"))
+          .slice(0, 3)
+          .map(mp => `<img src="data:${mp.mimeType};base64,${mp.data}" style="max-height:140px;border:1px solid #ccc;margin:4px 6px 4px 0;"/>`)
+          .join("");
+        html += `<div style="background:#eff6ff;padding:8px 10px;border-radius:6px;margin-bottom:8px;white-space:pre-wrap;"><strong>Лікар:</strong> ${escapeHtml(ent.userText || "[Медіа]")}${imgs ? `<div>${imgs}</div>` : ""}</div>`;
+        html += `<div style="background:#f9fafb;border-left:3px solid #0284c7;padding:8px 10px;margin-bottom:10px;white-space:pre-wrap;"><strong>Експерт:</strong>\n${escapeHtml(ent.botReply)}`;
+        if (ent.sources && ent.sources.length) {
+          html += `<div style="margin-top:6px;font-size:11px;color:#0369a1;"><strong>Джерела:</strong> ${ent.sources.map(s => escapeHtml(s.title + " (" + s.uri + ")")).join("; ")}</div>`;
+        }
+        html += `</div>`;
+      });
+
+      wrap.innerHTML = html;
+      document.body.appendChild(wrap);
+      try {
+        const canvas = await window.html2canvas(wrap, { scale: 1.5, backgroundColor: "#ffffff" });
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF("p", "mm", "a4");
+        const pageW = pdf.internal.pageSize.getWidth();
+        const pageH = pdf.internal.pageSize.getHeight();
+        const margin = 8;
+        const usableW = pageW - margin * 2;
+        const imgH = (canvas.height * usableW) / canvas.width;
+        const imgData = canvas.toDataURL("image/jpeg", 0.85);
+
+        let heightLeft = imgH;
+        let position = margin;
+        pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
+        heightLeft -= (pageH - margin * 2);
+        while (heightLeft > 0) {
+          pdf.addPage();
+          position = margin - (imgH - heightLeft);
+          pdf.addImage(imgData, "JPEG", margin, position, usableW, imgH);
+          heightLeft -= (pageH - margin * 2);
+        }
+        const blob = pdf.output("blob");
+        await shareOrDownload(blob, `VetAI_Case_${new Date().toISOString().slice(0, 10)}.pdf`, "application/pdf");
+      } finally {
+        wrap.remove();
       }
     });
 

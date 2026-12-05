@@ -248,20 +248,39 @@ ${kb.inspectionProtocolSummary || ""}
       contents,
       generationConfig: {
         temperature: 0.1,
-        maxOutputTokens: 2048
-      }
+        maxOutputTokens: 8192
+      },
+      safetySettings: [
+        { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+        { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+        { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+        { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+      ]
     };
 
     if (useSearch) {
       body.tools = [{ google_search: {} }];
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
+    let resp;
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+    } catch (err) {
+      if (err.name === "AbortError") {
+        throw new Error("Таймаут очікування (45 с). Перевірте інтернет або спробуйте модель hydrogen.");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const data = await resp.json();
     if (!resp.ok) {
@@ -270,8 +289,13 @@ ${kb.inspectionProtocolSummary || ""}
     }
 
     const cand = data?.candidates?.[0];
-    const replyParts = cand?.content?.parts || [];
-    const replyText = replyParts.map(p => p.text || "").join("\n").trim() || "—";
+    const replyParts = (cand?.content?.parts || []).filter(p => !p.thought);
+    const replyText = replyParts.map(p => p.text || "").join("\n").trim();
+
+    if (!replyText) {
+      const reason = cand?.finishReason || data?.promptFeedback?.blockReason || "EMPTY_RESPONSE";
+      throw new Error(`Порожня відповідь від моделі (${reason}). Спробуйте повторити або перемкнути модель.`);
+    }
 
     // Extract verified grounding sources from Google Search
     const chunks = cand?.groundingMetadata?.groundingChunks || [];

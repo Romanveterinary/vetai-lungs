@@ -304,27 +304,13 @@
 
         <!-- Private API Key Settings Box (stored only in localStorage) -->
         <div id="expertKeyBox" class="key-box hidden">
-          <div class="form-grid">
-            <label class="field">
-              <span data-i18n="apiKeyLabel">Ваш платний Gemini API Key (зберігається тільки на цьому пристрої)</span>
-              <div class="input-with-btn">
-                <input type="password" id="inputGeminiKey" placeholder="AIzaSy..." autocomplete="off" />
-                <button type="button" class="btn btn-secondary" id="btnToggleKeyVis">👁️</button>
-              </div>
-            </label>
-            <label class="field">
-              <span data-i18n="modelSelectLabel">Модель експерта</span>
-              <div class="input-with-btn">
-                <select id="selectGeminiModel" style="flex:1;min-width:0;">
-                  <option value="gemini-4-hydrogen">gemini-4-hydrogen — Щоденна в цеху (рекомендовано)</option>
-                  <option value="gemini-4-neon">gemini-4-neon — Складні випадки / консиліум</option>
-                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite — Економ (швидкий текст)</option>
-                  <option value="gemini-2.5-flash">gemini-2.5-flash — Запасна стабільна (фото/відео)</option>
-                </select>
-                <button type="button" class="btn btn-secondary" id="btnRefreshModels" title="Підтягнути доступні моделі з мого ключа">🔄</button>
-              </div>
-            </label>
-          </div>
+          <label class="field">
+            <span data-i18n="apiKeyLabel">Ваш платний Gemini API Key (зберігається тільки на цьому пристрої)</span>
+            <div class="input-with-btn">
+              <input type="password" id="inputGeminiKey" placeholder="AIzaSy..." autocomplete="off" />
+              <button type="button" class="btn btn-secondary" id="btnToggleKeyVis">👁️</button>
+            </div>
+          </label>
           <label class="train-check">
             <input type="checkbox" id="chkExpertSearch" checked />
             <span data-i18n="expertSearchLabel">Пошук у верифікованих базах та атласах (zakon.rada.gov.ua, EUR-Lex, FAO, USDA FSIS, WOAH)</span>
@@ -334,9 +320,9 @@
           </div>
         </div>
 
-        <!-- Patient / Species & Optional Temperature Factor -->
+        <!-- Patient / Species, Model Switcher & Optional Temperature Factor -->
         <div class="expert-context-bar">
-          <label class="field" style="min-width:170px;">
+          <label class="field" style="min-width:155px;">
             <span data-i18n="speciesLabel">Вид тварин</span>
             <select id="expertSpecies">
               <option value="pigs">🐖 Свині</option>
@@ -346,6 +332,19 @@
               <option value="poultry">🐔 Птиця</option>
               <option value="rabbits">🐇 Кролі</option>
             </select>
+          </label>
+
+          <label class="field" style="flex:1;min-width:210px;">
+            <span data-i18n="modelSelectLabel">Модель експерта</span>
+            <div class="input-with-btn">
+              <select id="selectGeminiModel" style="flex:1;min-width:0;">
+                <option value="gemini-4-hydrogen">gemini-4-hydrogen — Щоденна в цеху (рекомендовано)</option>
+                <option value="gemini-4-neon">gemini-4-neon — Складні випадки / консиліум</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite — Економ (швидкий текст)</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash — Запасна стабільна (фото/відео)</option>
+              </select>
+              <button type="button" class="btn btn-secondary" id="btnRefreshModels" title="Підтягнути доступні моделі з мого ключа">🔄</button>
+            </div>
           </label>
 
           <div class="temp-panel">
@@ -379,6 +378,7 @@
           <button type="button" class="btn btn-primary btn-touch" id="btnExpertSend">➤</button>
         </div>
         <div class="actions-row wrap" style="margin-top:10px;">
+          <button type="button" class="btn btn-primary" id="btnExportExpertPdf">📄 <span data-i18n="exportExpertPdfBtn">Сформувати PDF випадку</span></button>
           <button type="button" class="btn btn-secondary" id="btnExportExpertArchive">📁 <span data-i18n="exportExpertArchiveBtn">Архів звернень для Google Диску (.zip)</span></button>
         </div>
       </div>
