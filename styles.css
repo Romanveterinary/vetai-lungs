@@ -617,13 +617,34 @@ textarea { resize: vertical; margin-top: 10px; }
 }
 .expert-composer textarea {
   flex: 1;
-  min-width: 200px;
+  min-width: 180px;
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 10px 12px;
   font-family: inherit;
   font-size: 14px;
   resize: vertical;
+}
+.btn-touch {
+  min-width: 54px;
+  min-height: 54px;
+  font-size: 20px;
+}
+.btn-voice-big {
+  min-width: 64px;
+  min-height: 54px;
+  font-size: 24px;
+  border: 2px solid var(--primary);
+}
+.btn-voice-big.recording {
+  background: var(--danger);
+  border-color: #fca5a5;
+  color: #fff;
+  animation: pulseRec 1s infinite;
+}
+@keyframes pulseRec {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
 }

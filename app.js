@@ -15,7 +15,7 @@
 
   // IndexedDB setup
   const DB_NAME = "VetAILungsDB";
-  const DB_VER = 1;
+  const DB_VER = 2;
   let db = null;
 
   function openDB() {
@@ -29,6 +29,9 @@
         if (!d.objectStoreNames.contains("trainBank")) {
           d.createObjectStore("trainBank", { keyPath: "id", autoIncrement: true });
         }
+        if (!d.objectStoreNames.contains("expertCases")) {
+          d.createObjectStore("expertCases", { keyPath: "caseId" });
+        }
       };
       req.onsuccess = () => { db = req.result; resolve(db); };
       req.onerror = () => reject(req.error);
@@ -39,6 +42,15 @@
     return new Promise((resolve, reject) => {
       const tx = db.transaction(storeName, "readwrite");
       tx.objectStore(storeName).add(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
+  function dbPut(storeName, item) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.objectStore(storeName).put(item);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -900,6 +912,10 @@
 
     let expertHistory = [];
     let pendingMedia = null;
+    let currentCaseId = `case_${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}`;
+    let currentCaseLog = [];
+    let expertRec = null;
+    let isExpertListening = false;
 
     const keyBox = document.getElementById("expertKeyBox");
     const keyInput = document.getElementById("inputGeminiKey");
@@ -909,6 +925,7 @@
     const mediaPreview = document.getElementById("expertMediaPreview");
     const expertInput = document.getElementById("expertInput");
     const btnSend = document.getElementById("btnExpertSend");
+    const btnVoice = document.getElementById("btnExpertVoice");
 
     keyInput.value = window.VetAIExpert.getApiKey();
     modelSel.value = window.VetAIExpert.getModel();
@@ -1002,9 +1019,54 @@
     document.getElementById("btnExpertClear").addEventListener("click", () => {
       expertHistory = [];
       pendingMedia = null;
+      currentCaseId = `case_${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}`;
+      currentCaseLog = [];
       renderPendingMedia();
       chatLog.innerHTML = "";
       appendChatMsg("bot", t("expertWelcome"));
+    });
+
+    // Big voice input button for hands-free dictation to Expert
+    function stopExpertVoice() {
+      if (expertRec) {
+        try { expertRec.stop(); } catch (_) {}
+        expertRec = null;
+      }
+      isExpertListening = false;
+      btnVoice.classList.remove("recording");
+      btnVoice.textContent = "🎙️";
+    }
+
+    btnVoice.addEventListener("click", () => {
+      if (isExpertListening) {
+        stopExpertVoice();
+        return;
+      }
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        showToast(t("voiceUnsupported"));
+        return;
+      }
+      const baseText = expertInput.value.trim();
+      expertRec = new SpeechRec();
+      expertRec.lang = currentLang === "uk" ? "uk-UA" : currentLang === "pt" ? "pt-BR" : "en-US";
+      expertRec.continuous = true;
+      expertRec.interimResults = true;
+      expertRec.onresult = event => {
+        let spoken = "";
+        for (let i = 0; i < event.results.length; i++) {
+          spoken += event.results[i][0].transcript + " ";
+        }
+        expertInput.value = (baseText ? baseText + " " : "") + spoken.trim();
+      };
+      expertRec.onerror = () => stopExpertVoice();
+      expertRec.onend = () => {
+        if (isExpertListening) stopExpertVoice();
+      };
+      expertRec.start();
+      isExpertListening = true;
+      btnVoice.classList.add("recording");
+      btnVoice.textContent = "🔴";
     });
 
     document.getElementById("btnAskExpertFromInspect").addEventListener("click", () => {
@@ -1025,6 +1087,7 @@
         showToast(t("expertOfflineMsg"));
         return;
       }
+      if (isExpertListening) stopExpertVoice();
       const text = expertInput.value.trim();
       if (!text && !pendingMedia) return;
 
@@ -1036,6 +1099,7 @@
       appendChatMsg("user", text || "📎", [], mediaToSend?.note || (mediaToSend ? "Фото/Відео" : ""));
       btnSend.disabled = true;
 
+      const speciesKey = document.getElementById("expertSpecies").value;
       const tempInfo = chkTemp.checked
         ? {
             value: Number(tempSlider.value).toFixed(1),
@@ -1048,13 +1112,32 @@
           history: expertHistory,
           userText: text,
           media: mediaToSend,
-          speciesKey: document.getElementById("expertSpecies").value,
+          speciesKey,
           tempInfo,
           useSearch: chkSearch.checked
         });
         expertHistory.push({ role: "user", parts: res.userParts });
         expertHistory.push({ role: "model", parts: [{ text: res.replyText }] });
         appendChatMsg("bot", res.replyText, res.sources);
+
+        // Save case locally for sorted Google Drive ZIP export
+        currentCaseLog.push({
+          time: new Date().toISOString(),
+          userText: text || "",
+          mediaParts: mediaToSend?.parts || [],
+          mediaKind: mediaToSend?.kind || null,
+          botReply: res.replyText,
+          sources: res.sources || []
+        });
+        if (db) {
+          await dbPut("expertCases", {
+            caseId: currentCaseId,
+            updatedAt: new Date().toISOString(),
+            species: speciesKey,
+            tempInfo,
+            entries: currentCaseLog
+          });
+        }
       } catch (err) {
         if (err.message === "NO_API_KEY") {
           keyBox.classList.remove("hidden");
@@ -1073,6 +1156,41 @@
         e.preventDefault();
         handleSend();
       }
+    });
+
+    document.getElementById("btnExportExpertArchive").addEventListener("click", async () => {
+      if (!db) return;
+      const cases = await dbGetAll("expertCases");
+      if (!cases.length) {
+        showToast("0");
+        return;
+      }
+      if (!window.JSZip) return;
+      const zip = new window.JSZip();
+      cases.forEach(c => {
+        const folder = `VetAI_Expert/${c.caseId}_${c.species}`;
+        let html = `<!DOCTYPE html><html lang="uk"><head><meta charset="utf-8"><title>${escapeHtml(c.caseId)}</title><style>body{font-family:Arial,sans-serif;max-width:860px;margin:20px auto;padding:16px;} .msg{padding:10px;border-radius:8px;margin-bottom:10px;white-space:pre-wrap;} .u{background:#e0f2fe;} .b{background:#f3f4f6;}</style></head><body><h2>Випадок: ${escapeHtml(c.caseId)} (${escapeHtml(c.species)})</h2>`;
+        if (c.tempInfo) html += `<p><strong>Температура:</strong> ${escapeHtml(c.tempInfo.value)} °C (${escapeHtml(c.tempInfo.method)})</p>`;
+        let mediaIdx = 1;
+        c.entries.forEach(ent => {
+          (ent.mediaParts || []).forEach(mp => {
+            const ext = mp.mimeType.includes("video") ? "mp4" : "jpg";
+            const sub = mp.mimeType.includes("video") ? "videos" : "photos";
+            const fname = `${folder}/${sub}/media_${mediaIdx++}.${ext}`;
+            zip.file(fname, mp.data, { base64: true });
+          });
+          html += `<div class="msg u"><strong>Лікар (${ent.time}):</strong><br/>${escapeHtml(ent.userText || "[Медіа]")}</div>`;
+          html += `<div class="msg b"><strong>Експерт:</strong><br/>${escapeHtml(ent.botReply)}`;
+          if (ent.sources && ent.sources.length) {
+            html += `<br/><br/><strong>Джерела:</strong><ul>` + ent.sources.map(s => `<li><a href="${escapeHtml(s.uri)}">${escapeHtml(s.title)}</a></li>`).join("") + `</ul>`;
+          }
+          html += `</div>`;
+        });
+        html += `</body></html>`;
+        zip.file(`${folder}/rozmova_ta_vidpovidi.html`, html);
+      });
+      const blob = await zip.generateAsync({ type: "blob" });
+      await shareOrDownload(blob, `VetAI_Expert_Archive_${new Date().toISOString().slice(0, 10)}.zip`, "application/zip");
     });
 
     appendChatMsg("bot", t("expertWelcome"));

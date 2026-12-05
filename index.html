@@ -368,9 +368,13 @@
         <div id="expertMediaPreview" class="expert-media-preview hidden"></div>
         <div class="expert-composer">
           <input type="file" id="inputExpertMedia" accept="image/*,video/*" hidden />
-          <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputExpertMedia').click()" title="Фото або відео до 10 с">📎 <span data-i18n="attachMediaBtn">Фото / Відео (≤10с)</span></button>
+          <button type="button" class="btn btn-secondary btn-touch" onclick="document.getElementById('inputExpertMedia').click()" title="Фото або відео до 10 с">📎</button>
+          <button type="button" class="btn btn-secondary btn-voice-big" id="btnExpertVoice" title="Голосовий ввід">🎙️</button>
           <textarea id="expertInput" rows="2" data-i18n-placeholder="expertInputPlaceholder" placeholder="Опишіть випадок або дайте відповідь на питання експерта..."></textarea>
-          <button type="button" class="btn btn-primary" id="btnExpertSend">➤</button>
+          <button type="button" class="btn btn-primary btn-touch" id="btnExpertSend">➤</button>
+        </div>
+        <div class="actions-row wrap" style="margin-top:10px;">
+          <button type="button" class="btn btn-secondary" id="btnExportExpertArchive">📁 <span data-i18n="exportExpertArchiveBtn">Архів звернень для Google Диску (.zip)</span></button>
         </div>
       </div>
     </section>
