@@ -928,7 +928,55 @@
     const btnVoice = document.getElementById("btnExpertVoice");
 
     keyInput.value = window.VetAIExpert.getApiKey();
-    modelSel.value = window.VetAIExpert.getModel();
+    const MODEL_HINTS = {
+      "gemini-4-hydrogen": "Щоденна в цеху (рекомендовано)",
+      "gemini-4-neon": "Складні випадки / консиліум",
+      "gemini-4-carbon": "Максимальна глибина (важка/дорога)",
+      "gemini-3.6-flash": "Швидкий мультимодальний аналіз",
+      "gemini-3.5-flash-lite": "Економ (швидкий текст)",
+      "gemini-2.5-flash": "Запасна стабільна (фото/відео)",
+      "gemini-2.5-pro": "Запасна Pro"
+    };
+
+    function populateModelsSelect(modelsList) {
+      if (!modelsList || !modelsList.length) return;
+      const prev = window.VetAIExpert.getModel();
+      modelSel.innerHTML = "";
+      modelsList.forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        const hint = MODEL_HINTS[m.id] || m.displayName || "Доступна на ключі";
+        opt.textContent = `${m.id} — ${hint}`;
+        modelSel.appendChild(opt);
+      });
+      if ([...modelSel.options].some(o => o.value === prev)) {
+        modelSel.value = prev;
+      }
+    }
+
+    try {
+      const cachedModels = JSON.parse(localStorage.getItem("vetai_cached_models") || "null");
+      if (cachedModels) populateModelsSelect(cachedModels);
+    } catch (_) {}
+
+    if ([...modelSel.options].some(o => o.value === window.VetAIExpert.getModel())) {
+      modelSel.value = window.VetAIExpert.getModel();
+    }
+
+    document.getElementById("btnRefreshModels").addEventListener("click", async () => {
+      window.VetAIExpert.setApiKey(keyInput.value);
+      try {
+        showToast("⏳");
+        const list = await window.VetAIExpert.fetchAvailableModels();
+        if (list.length) {
+          localStorage.setItem("vetai_cached_models", JSON.stringify(list));
+          populateModelsSelect(list);
+          showToast(`OK (${list.length})`);
+        }
+      } catch (err) {
+        showToast(err.message === "NO_API_KEY" ? t("expertNoKeyErr") : err.message);
+      }
+    });
 
     if (!window.VetAIExpert.getApiKey()) {
       keyBox.classList.remove("hidden");

@@ -16,11 +16,31 @@ window.VetAIExpert = (() => {
   }
 
   function getModel() {
-    return localStorage.getItem(LS_MODEL) || "gemini-2.5-flash";
+    return localStorage.getItem(LS_MODEL) || "gemini-4-hydrogen";
   }
 
   function setModel(model) {
-    localStorage.setItem(LS_MODEL, model || "gemini-2.5-flash");
+    localStorage.setItem(LS_MODEL, model || "gemini-4-hydrogen");
+  }
+
+  async function fetchAvailableModels() {
+    const apiKey = getApiKey();
+    if (!apiKey) throw new Error("NO_API_KEY");
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const resp = await fetch(url);
+    const data = await resp.json();
+    if (!resp.ok) {
+      throw new Error(data?.error?.message || `HTTP ${resp.status}`);
+    }
+    const list = (data.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => ({
+        id: (m.name || "").replace(/^models\//, ""),
+        displayName: m.displayName || m.name
+      }))
+      .filter(m => m.id.startsWith("gemini-"))
+      .sort((a, b) => b.id.localeCompare(a.id));
+    return list;
   }
 
   function buildSystemPrompt(speciesKey, tempInfo, useSearch) {
@@ -276,6 +296,7 @@ ${kb.inspectionProtocolSummary || ""}
     setApiKey,
     getModel,
     setModel,
+    fetchAvailableModels,
     prepareMediaFromFile,
     prepareMediaFromDataUrl,
     sendChat
