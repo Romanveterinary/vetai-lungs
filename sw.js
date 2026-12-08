@@ -1,4 +1,4 @@
-const CACHE_NAME = "vetai-lungs-v10";
+const CACHE_NAME = "vetai-lungs-v11";
 const ASSETS = [
   "./",
   "./index.html",
@@ -12,6 +12,7 @@ const ASSETS = [
   "./lib/html2canvas.min.js",
   "./lib/jspdf.umd.min.js",
   "./lib/jszip.min.js",
+  "./lib/qrcode.min.js",
   "./models/best.onnx",
   "./demo/demo_healthy.jpg",
   "./demo/demo_pneumonia.jpg",

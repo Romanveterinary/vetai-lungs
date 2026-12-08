@@ -8,8 +8,8 @@
   let currentAiResult = null;
   let checkedClasses = new Set();
   let currentDecision = "approved";
-  let docPhotoUrl = null;
-  let violationPhotoUrl = null;
+  let docPhotos = [];
+  let violationPhotos = [];
   let batchMediaUrl = null;
   let batchMediaType = null;
 
@@ -114,7 +114,7 @@
   }
 
   // Save/load shift metadata
-  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputViolationNote"];
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputViolationNote"];
   function loadShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
       const el = document.getElementById(id);
@@ -550,6 +550,7 @@
     const supervisor = document.getElementById("inputSupervisor").value.trim() || "________________";
     const species = document.getElementById("inputSpecies").value.trim() || dict.speciesDefault;
     const location = document.getElementById("inputLocation").value.trim() || "—";
+    const declaration = document.getElementById("inputDeclaration").value.trim();
     const preOk = document.getElementById("chkPreSlaughterOk").checked;
     const hasViolation = document.getElementById("chkHasViolation").checked;
     const violationNote = document.getElementById("inputViolationNote").value.trim();
@@ -558,8 +559,10 @@
     const quickNormals = records.filter(r => r.quickNormal).length;
     const photoRecords = records.filter(r => !r.quickNormal);
     const decCounts = { approved: 0, trimmed: 0, processing: 0, condemned: 0 };
+    let hemoCount = 0;
     records.forEach(r => {
       if (decCounts[r.decision] !== undefined) decCounts[r.decision]++;
+      if (r.vetSelected && r.vetSelected.includes("hemoaspiration")) hemoCount++;
     });
 
     let rowsHtml = "";
@@ -583,8 +586,9 @@
     });
 
     let attachmentsHtml = "";
-    if (docPhotoUrl) {
-      attachmentsHtml += `<div style="margin-bottom:10px;"><strong>${dict.docPhotoLabel}:</strong><br/><img src="${docPhotoUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
+    if (docPhotos.length > 0) {
+      const imgs = docPhotos.map(u => `<img src="${u}" style="max-height:140px;border:1px solid #ccc;margin:4px 6px 0 0;"/>`).join("");
+      attachmentsHtml += `<div style="margin-bottom:10px;"><strong>${dict.docPhotoLabel} (${docPhotos.length}):</strong><br/>${imgs}</div>`;
     }
     if (batchMediaUrl && batchMediaType?.startsWith("image/")) {
       attachmentsHtml += `<div style="margin-bottom:10px;"><strong>${dict.batchMediaLabel}:</strong><br/><img src="${batchMediaUrl}" style="max-height:140px;border:1px solid #ccc;margin-top:4px;"/></div>`;
@@ -598,10 +602,50 @@
       ${hasViolation ? `
         <div class="act-violation">
           <strong>⚠️ ${dict.violationTitle}:</strong> ${escapeHtml(violationNote || "—")}
-          ${violationPhotoUrl ? `<br/><img src="${violationPhotoUrl}" style="max-height:160px;border:1px solid #dc2626;margin-top:6px;"/>` : ""}
+          ${violationPhotos.length ? `<br/>${violationPhotos.map(u => `<img src="${u}" style="max-height:150px;border:1px solid #dc2626;margin:6px 6px 0 0;"/>`).join("")}` : ""}
         </div>
       ` : ""}
     `;
+
+    // Corrective actions appear ONLY when deviations occurred
+    const correctiveItems = [];
+    if (hasViolation) correctiveItems.push(dict.corrIntake);
+    if (decCounts.trimmed > 0) correctiveItems.push(`${dict.decisions.trimmed}: ${decCounts.trimmed}`);
+    if (decCounts.processing > 0) correctiveItems.push(`${dict.decisions.processing}: ${decCounts.processing}`);
+    if (decCounts.condemned > 0) correctiveItems.push(`${dict.decisions.condemned}: ${decCounts.condemned}`);
+    if (records.length >= 3 && hemoCount >= 2 && hemoCount / records.length >= 0.1) {
+      correctiveItems.push(dict.corrHemoTech);
+    }
+    const correctiveHtml = correctiveItems.length > 0
+      ? `<div class="act-corrective"><strong>⚠️ ${dict.corrTitle}:</strong> ${correctiveItems.map(escapeHtml).join("; ")}</div>`
+      : "";
+
+    const tracePayload = {
+      f: farm,
+      b: batch,
+      d: declaration || "—",
+      s: species,
+      h: heads,
+      n: records.length,
+      p: withPathology,
+      o: owner,
+      v: vet,
+      l: location,
+      t: new Date().toISOString().slice(0, 16).replace("T", " "),
+      ok: preOk && !hasViolation ? 1 : 0,
+      docs: docPhotos.length
+    };
+    const qrImgUrl = buildTraceQrDataUrl(tracePayload);
+    const traceQrHtml = qrImgUrl ? `
+      <div class="act-qr-row">
+        <div>
+          <strong>🔍 ${dict.traceQrTitle}:</strong><br/>
+          <small>${escapeHtml(farm)} (${escapeHtml(batch)}) → ${escapeHtml(owner)} → ${declaration ? escapeHtml(declaration) : dict.traceNoDecl}</small><br/>
+          <small style="color:#4b5563;">${dict.traceQrHint}</small>
+        </div>
+        <div class="act-qr-box"><img src="${qrImgUrl}" alt="QR" /></div>
+      </div>
+    ` : "";
 
     actEl.innerHTML = `
       <div class="act-header">
@@ -615,6 +659,7 @@
         <div><strong>${dict.batchLabel}:</strong> ${escapeHtml(batch)}</div>
         <div><strong>${dict.headCountLabel}:</strong> ${escapeHtml(heads)}</div>
         <div><strong>${dict.locationLabel}:</strong> ${escapeHtml(location)}</div>
+        ${declaration ? `<div><strong>${dict.declarationLabel}:</strong> ${escapeHtml(declaration)}</div>` : ""}
       </div>
       ${preCheckHtml}
       ${attachmentsHtml}
@@ -629,6 +674,7 @@
           ${dict.decisions.condemned}: <strong>${decCounts.condemned}</strong>
         </small>
       </div>
+      ${correctiveHtml}
       ${records.length === 0 ? `<p>${dict.noRecords}</p>` : photoRecords.length === 0 ? "" : `
         <table class="act-table">
           <thead>
@@ -644,6 +690,7 @@
           <tbody>${rowsHtml}</tbody>
         </table>
       `}
+      ${traceQrHtml}
       <div class="act-law"><strong>${dict.lawRefLabel}:</strong> ${dict.lawRefText}</div>
       <div class="act-signatures">
         <div class="sig-box"><strong>${dict.signVet}:</strong> ${escapeHtml(vet)}</div>
@@ -657,6 +704,78 @@
 
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
+  }
+
+  function encodeUtf8Base64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    bytes.forEach(b => (bin += String.fromCharCode(b)));
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function decodeUtf8Base64(b64) {
+    const pad = b64.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((b64.length + 3) % 4);
+    const bin = atob(pad);
+    const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
+  }
+
+  function buildTraceQrDataUrl(payload) {
+    if (typeof window.qrcode !== "function") return null;
+    try {
+      const encoded = encodeUtf8Base64(JSON.stringify(payload));
+      const url = `https://romanveterinary.github.io/vetai-lungs/#trace=${encoded}`;
+      const qr = window.qrcode(0, "L");
+      qr.addData(url);
+      qr.make();
+      return qr.createDataURL(4, 2);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function checkTraceHash() {
+    const h = window.location.hash || "";
+    if (!h.startsWith("#trace=")) return;
+    try {
+      const payload = JSON.parse(decodeUtf8Base64(h.slice(7)));
+      const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
+      const body = document.getElementById("traceCardBody");
+      body.innerHTML = `
+        <div class="trace-step"><strong>1. ${dict.farmLabel}:</strong> ${escapeHtml(payload.f)}<br/><small>${dict.batchLabel}: ${escapeHtml(payload.b)} | ${dict.docPhotoLabel}: ${payload.docs || 0}</small></div>
+        <div class="trace-step"><strong>2. ${dict.signOwner}:</strong> ${escapeHtml(payload.o)}<br/><small>${dict.locationLabel}: ${escapeHtml(payload.l)} | ${payload.t}</small></div>
+        <div class="trace-step"><strong>3. ${dict.actSec2}:</strong> ${escapeHtml(payload.s)} (${escapeHtml(payload.h)})<br/><small>${dict.statTotal}: ${payload.n} | ${dict.statPathology}: ${payload.p} | ${payload.ok ? "✅ OK" : "⚠️"}</small></div>
+        <div class="trace-step"><strong>4. ${dict.declarationLabel}:</strong> ${escapeHtml(payload.d)}<br/><small>${dict.signVet}: ${escapeHtml(payload.v)}</small></div>
+      `;
+      document.getElementById("traceOverlay").classList.remove("hidden");
+    } catch (_) {}
+  }
+
+  function renderThumbGallery(containerId, arr) {
+    const box = document.getElementById(containerId);
+    if (!box) return;
+    box.innerHTML = "";
+    arr.forEach((url, idx) => {
+      const wrap = document.createElement("div");
+      wrap.className = "thumb-item";
+      wrap.innerHTML = `<img src="${url}" alt="doc" /><button type="button" class="thumb-del" title="Delete">✖</button>`;
+      wrap.querySelector(".thumb-del").addEventListener("click", () => {
+        arr.splice(idx, 1);
+        renderThumbGallery(containerId, arr);
+      });
+      box.appendChild(wrap);
+    });
+  }
+
+  async function compressImageFile(file) {
+    const raw = await readFileAsDataUrl(file);
+    const img = new Image();
+    await new Promise((res, rej) => {
+      img.onload = res;
+      img.onerror = rej;
+      img.src = raw;
+    });
+    return resizeDataUrl(img, 1024);
   }
 
   function exportReportHtml() {
@@ -828,12 +947,14 @@
     });
     document.getElementById("btnGoInspect").addEventListener("click", () => switchTab("inspect"));
 
-    // Shift attachments
+    // Shift attachments (multi-photo support)
     document.getElementById("inputDocPhoto").addEventListener("change", async e => {
-      const f = e.target.files[0];
-      if (!f) return;
-      docPhotoUrl = await readFileAsDataUrl(f);
-      document.getElementById("docPhotoPreview").innerHTML = `<img src="${docPhotoUrl}" alt="doc" />`;
+      const files = Array.from(e.target.files || []);
+      for (const f of files) {
+        docPhotos.push(await compressImageFile(f));
+      }
+      renderThumbGallery("docPhotoPreview", docPhotos);
+      e.target.value = "";
     });
     document.getElementById("inputBatchMedia").addEventListener("change", async e => {
       const f = e.target.files[0];
@@ -846,10 +967,15 @@
     });
 
     document.getElementById("inputViolationPhoto").addEventListener("change", async e => {
-      const f = e.target.files[0];
-      if (!f) return;
-      violationPhotoUrl = await readFileAsDataUrl(f);
-      document.getElementById("violationPhotoPreview").innerHTML = `<img src="${violationPhotoUrl}" alt="violation" />`;
+      const files = Array.from(e.target.files || []);
+      for (const f of files) {
+        violationPhotos.push(await compressImageFile(f));
+      }
+      renderThumbGallery("violationPhotoPreview", violationPhotos);
+      e.target.value = "";
+    });
+    document.getElementById("btnCloseTrace").addEventListener("click", () => {
+      document.getElementById("traceOverlay").classList.add("hidden");
     });
     document.getElementById("btnGetGps").addEventListener("click", () => {
       if (!navigator.geolocation) {
@@ -917,6 +1043,7 @@
     });
 
     applyTranslations();
+    checkTraceHash();
     initExpertBotUI();
 
     // Load ONNX Model

@@ -687,3 +687,83 @@ textarea { resize: vertical; margin-top: 10px; }
 .thinking-meta { display: flex; flex-direction: column; gap: 2px; }
 .thinking-status { font-weight: 700; font-size: 13px; color: #bae6fd; }
 .thinking-timer { font-size: 11px; color: var(--muted); }
+
+/* Multi-photo gallery & Traceability QR */
+.thumb-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.thumb-item {
+  position: relative;
+  display: inline-block;
+}
+.thumb-item img {
+  height: 76px;
+  width: 76px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.thumb-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 22px;
+  text-align: center;
+  padding: 0;
+}
+.act-qr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border: 1px solid #d1d5db;
+  background: #f9fafb;
+  padding: 10px 12px;
+  border-radius: 6px;
+  margin-bottom: 14px;
+  font-size: 12px;
+}
+.act-qr-box img {
+  width: 92px;
+  height: 92px;
+  display: block;
+}
+.act-corrective {
+  font-size: 12px;
+  background: #fffbeb;
+  border-left: 3px solid #d97706;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+}
+.trace-card {
+  max-width: 480px;
+  text-align: left;
+}
+.trace-card h2 { text-align: center; margin-bottom: 12px; }
+.trace-body {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.trace-step {
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.trace-step:last-child { border-bottom: none; }

@@ -11,6 +11,7 @@
   <script src="lib/html2canvas.min.js"></script>
   <script src="lib/jspdf.umd.min.js"></script>
   <script src="lib/jszip.min.js"></script>
+  <script src="lib/qrcode.min.js"></script>
 </head>
 <body>
   <header class="topbar no-print">
@@ -88,12 +89,16 @@
               <button type="button" class="btn btn-secondary" id="btnGetGps" title="GPS">📍</button>
             </div>
           </label>
+          <label class="field">
+            <span data-i18n="declarationLabel">№ Декларації виробника (вихід туш)</span>
+            <input type="text" id="inputDeclaration" data-i18n-placeholder="declarationPlaceholder" placeholder="Напр.: ДВ-0812 (необов'язково)" />
+          </label>
         </div>
 
         <div class="precheck-card">
           <label class="train-check precheck-ok">
             <input type="checkbox" id="chkPreSlaughterOk" checked />
-            <span data-i18n="preSlaughterOkLabel">Передзабійний огляд: тварини оглянуто, t° у межах фізіологічної норми, відпочинок 8 год та достатній водопій забезпечено</span>
+            <span data-i18n="preSlaughterOkLabel">Передзабійний огляд і FCI: документи та каренцію перевірено, тварини оглянуто, t° в нормі, відпочинок 8 год та водопій забезпечено</span>
           </label>
 
           <label class="train-check precheck-warn">
@@ -105,19 +110,19 @@
             <textarea id="inputViolationNote" rows="2" data-i18n-placeholder="violationPlaceholder" placeholder="Опишіть порушення (напр.: бруд, ознаки теплового стресу, травми, відсутній водопій)..."></textarea>
             <div class="attach-box" style="margin-top:8px;">
               <div class="attach-title" data-i18n="violationPhotoLabel">Фотофіксація порушення</div>
-              <input type="file" id="inputViolationPhoto" accept="image/*" hidden />
+              <input type="file" id="inputViolationPhoto" accept="image/*" multiple hidden />
               <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputViolationPhoto').click()" data-i18n="chooseViolationPhoto">📷 Зробити / додати фото порушення</button>
-              <div id="violationPhotoPreview" class="thumb-preview"></div>
+              <div id="violationPhotoPreview" class="thumb-gallery"></div>
             </div>
           </div>
         </div>
 
         <div class="media-attach-grid">
           <div class="attach-box">
-            <div class="attach-title" data-i18n="docPhotoLabel">Фото супровідних документів</div>
-            <input type="file" id="inputDocPhoto" accept="image/*" hidden />
-            <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputDocPhoto').click()" data-i18n="chooseFile">Додати фото/відео</button>
-            <div id="docPhotoPreview" class="thumb-preview"></div>
+            <div class="attach-title" data-i18n="docPhotoLabel">Фото супровідних документів (Ф-1, ТТН)</div>
+            <input type="file" id="inputDocPhoto" accept="image/*" multiple hidden />
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('inputDocPhoto').click()" data-i18n="addDocPhotosBtn">📷 Додати фото документа (+)</button>
+            <div id="docPhotoPreview" class="thumb-gallery"></div>
           </div>
           <div class="attach-box">
             <div class="attach-title" data-i18n="batchMediaLabel">Фото / відео партії (бодікамера)</div>
@@ -386,6 +391,15 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
+
+  <div id="traceOverlay" class="exit-overlay hidden no-print">
+    <div class="exit-card trace-card">
+      <div style="font-size:36px;margin-bottom:6px;">🛡️🔍</div>
+      <h2 data-i18n="traceCardTitle">Паспорт простежуваності партії</h2>
+      <div id="traceCardBody" class="trace-body"></div>
+      <button type="button" class="btn btn-primary full-width" id="btnCloseTrace" data-i18n="closeTraceBtn">Закрити</button>
+    </div>
+  </div>
 
   <div id="exitOverlay" class="exit-overlay hidden no-print">
     <div class="exit-card">
