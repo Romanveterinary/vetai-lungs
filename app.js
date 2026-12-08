@@ -658,7 +658,8 @@
         <div>
           <strong>🔍 ${dict.traceQrTitle}:</strong><br/>
           <small>${escapeHtml(farm)} (${escapeHtml(batch)}) → ${escapeHtml(owner)} → ${declaration ? escapeHtml(declaration) : dict.traceNoDecl}</small><br/>
-          <small style="color:#4b5563;">${dict.traceQrHint}</small>
+          <small style="color:#4b5563;">${dict.traceQrHint}</small><br/>
+          <button type="button" class="btn btn-secondary no-print" id="btnDownloadTraceQr" style="margin-top:6px;padding:5px 10px;font-size:12px;">💾 ${dict.downloadQrBtn}</button>
         </div>
         <div class="act-qr-box"><img src="${qrImgUrl}" alt="QR" /></div>
       </div>
@@ -718,6 +719,16 @@
         ` : ""}
       </div>
     `;
+
+    const btnQr = document.getElementById("btnDownloadTraceQr");
+    if (btnQr && qrImgUrl) {
+      btnQr.addEventListener("click", async () => {
+        const res = await fetch(qrImgUrl);
+        const blob = await res.blob();
+        const safeBatch = (batch || "batch").replace(/[^\w\d_-]+/g, "_");
+        await shareOrDownload(blob, `VetAI_QR_${safeBatch}_${new Date().toISOString().slice(0, 10)}.png`, "image/png");
+      });
+    }
   }
 
   function escapeHtml(str) {
