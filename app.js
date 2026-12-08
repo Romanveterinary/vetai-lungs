@@ -1321,13 +1321,25 @@
     });
 
     async function handleSend() {
+      const mode = document.getElementById("expertMode")?.value || "vseznayka";
+      const hasApiKey = Boolean(window.VetAIExpert.getApiKey());
+      if (isExpertListening) stopExpertVoice();
+      const text = expertInput.value.trim();
+      if (!text && !pendingMedia) return;
+
+      // Offline / keyless fallback for "ВетВсезнайка" text lookup
+      if (mode === "vseznayka" && !pendingMedia && (!hasApiKey || !navigator.onLine)) {
+        expertInput.value = "";
+        appendChatMsg("user", text);
+        const localReply = window.VetAIExpert.searchLocalBooks(text);
+        appendChatMsg("bot", localReply);
+        return;
+      }
+
       if (!navigator.onLine) {
         showToast(t("expertOfflineMsg"));
         return;
       }
-      if (isExpertListening) stopExpertVoice();
-      const text = expertInput.value.trim();
-      if (!text && !pendingMedia) return;
 
       const mediaToSend = pendingMedia;
       pendingMedia = null;
