@@ -114,7 +114,7 @@
   }
 
   // Save/load shift metadata
-  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputViolationNote"];
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote"];
   function loadShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
       const el = document.getElementById(id);
@@ -124,9 +124,14 @@
     });
     const speciesEl = document.getElementById("inputSpecies");
     if (speciesEl && !speciesEl.value.trim()) speciesEl.value = t("speciesDefault");
+    const hmEl = document.getElementById("inputHealthMark");
+    if (hmEl && !hmEl.value.trim()) hmEl.value = "UA 22-17-31";
 
     const preOk = localStorage.getItem("vetai_preOk");
     document.getElementById("chkPreSlaughterOk").checked = preOk === null ? true : preOk === "1";
+
+    const trichOk = localStorage.getItem("vetai_trichOk");
+    document.getElementById("chkTrichinellaChillOk").checked = trichOk === null ? true : trichOk === "1";
 
     const hasViol = localStorage.getItem("vetai_hasViol") === "1";
     document.getElementById("chkHasViolation").checked = hasViol;
@@ -148,6 +153,9 @@
     });
     document.getElementById("chkPreSlaughterOk").addEventListener("change", e => {
       localStorage.setItem("vetai_preOk", e.target.checked ? "1" : "0");
+    });
+    document.getElementById("chkTrichinellaChillOk").addEventListener("change", e => {
+      localStorage.setItem("vetai_trichOk", e.target.checked ? "1" : "0");
     });
     document.getElementById("chkHasViolation").addEventListener("change", e => {
       localStorage.setItem("vetai_hasViol", e.target.checked ? "1" : "0");
@@ -551,7 +559,9 @@
     const species = document.getElementById("inputSpecies").value.trim() || dict.speciesDefault;
     const location = document.getElementById("inputLocation").value.trim() || "—";
     const declaration = document.getElementById("inputDeclaration").value.trim();
+    const healthMark = document.getElementById("inputHealthMark").value.trim() || "UA 22-17-31";
     const preOk = document.getElementById("chkPreSlaughterOk").checked;
+    const trichChillOk = document.getElementById("chkTrichinellaChillOk").checked;
     const hasViolation = document.getElementById("chkHasViolation").checked;
     const violationNote = document.getElementById("inputViolationNote").value.trim();
     const nowStr = new Date().toLocaleString(currentLang === "uk" ? "uk-UA" : currentLang === "pt" ? "pt-BR" : "en-GB");
@@ -624,6 +634,7 @@
       f: farm,
       b: batch,
       d: declaration || "—",
+      hm: healthMark,
       s: species,
       h: heads,
       n: records.length,
@@ -633,9 +644,15 @@
       l: location,
       t: new Date().toISOString().slice(0, 16).replace("T", " "),
       ok: preOk && !hasViolation ? 1 : 0,
+      tr: trichChillOk ? 1 : 0,
       docs: docPhotos.length
     };
     const qrImgUrl = buildTraceQrDataUrl(tracePayload);
+    const releaseHtml = trichChillOk ? `
+      <div class="act-precheck" style="margin-top:8px;">
+        <strong>🔬 ${dict.releaseTitle}:</strong> ${dict.releaseText.replace("{mark}", escapeHtml(healthMark))}
+      </div>
+    ` : "";
     const traceQrHtml = qrImgUrl ? `
       <div class="act-qr-row">
         <div>
@@ -691,6 +708,7 @@
         </table>
       `}
       ${traceQrHtml}
+      ${releaseHtml}
       <div class="act-law"><strong>${dict.lawRefLabel}:</strong> ${dict.lawRefText}</div>
       <div class="act-signatures">
         <div class="sig-box"><strong>${dict.signVet}:</strong> ${escapeHtml(vet)}</div>
@@ -745,7 +763,7 @@
         <div class="trace-step"><strong>1. ${dict.farmLabel}:</strong> ${escapeHtml(payload.f)}<br/><small>${dict.batchLabel}: ${escapeHtml(payload.b)} | ${dict.docPhotoLabel}: ${payload.docs || 0}</small></div>
         <div class="trace-step"><strong>2. ${dict.signOwner}:</strong> ${escapeHtml(payload.o)}<br/><small>${dict.locationLabel}: ${escapeHtml(payload.l)} | ${payload.t}</small></div>
         <div class="trace-step"><strong>3. ${dict.actSec2}:</strong> ${escapeHtml(payload.s)} (${escapeHtml(payload.h)})<br/><small>${dict.statTotal}: ${payload.n} | ${dict.statPathology}: ${payload.p} | ${payload.ok ? "✅ OK" : "⚠️"}</small></div>
-        <div class="trace-step"><strong>4. ${dict.declarationLabel}:</strong> ${escapeHtml(payload.d)}<br/><small>${dict.signVet}: ${escapeHtml(payload.v)}</small></div>
+        <div class="trace-step"><strong>4. ${dict.declarationLabel}:</strong> ${escapeHtml(payload.d)}<br/><small>${dict.healthMarkLabel}: ${escapeHtml(payload.hm || "—")} | ${dict.signVet}: ${escapeHtml(payload.v)}${payload.tr ? " | 🔬 Трихінелоскопія (-), остигання ≥12 год (0…+4 °C)" : ""}</small></div>
       `;
       document.getElementById("traceOverlay").classList.remove("hidden");
     } catch (_) {}
