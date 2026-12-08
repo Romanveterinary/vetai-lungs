@@ -1353,7 +1353,8 @@
           media: mediaToSend,
           speciesKey,
           tempInfo,
-          useSearch: chkSearch.checked
+          useSearch: chkSearch.checked,
+          mode: document.getElementById("expertMode")?.value || "consilium"
         });
         clearInterval(thinkTimer);
         typingDiv.remove();

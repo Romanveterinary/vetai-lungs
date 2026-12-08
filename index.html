@@ -324,6 +324,14 @@
         <!-- Patient / Species, Model Switcher & Optional Temperature Factor -->
         <div class="expert-context-bar">
           <label class="field" style="min-width:155px;">
+            <span data-i18n="expertModeLabel">Режим експерта</span>
+            <select id="expertMode">
+              <option value="consilium" data-i18n="modeConsilium">🩺 Консиліум (2 кроки)</option>
+              <option value="vseznayka" data-i18n="modeVseznayka">📚 ВетВсезнайка (по книгах)</option>
+            </select>
+          </label>
+
+          <label class="field" style="min-width:155px;">
             <span data-i18n="speciesLabel">Вид тварин</span>
             <select id="expertSpecies">
               <option value="pigs">🐖 Свині</option>
@@ -350,8 +358,8 @@
 
           <div class="temp-panel">
             <label class="train-check" style="margin-top:0;">
-              <input type="checkbox" id="chkExpertSearch" checked />
-              <span data-i18n="expertSearchShort">🌐 Пошук у базах (Закон / Атласи)</span>
+              <input type="checkbox" id="chkExpertSearch" />
+              <span data-i18n="expertSearchShort">🌐 Пошук у мережі (якщо немає в книгах)</span>
             </label>
             <label class="train-check" style="margin-top:6px;">
               <input type="checkbox" id="chkUseTemp" />
@@ -412,6 +420,10 @@
 
   <script src="i18n.js"></script>
   <script src="vet-law-kb.js"></script>
+  <script src="kb/patzminy-vse.js"></script>
+  <script src="kb/meat-pse-dfd.js"></script>
+  <script src="kb/poultry-rabbits.js"></script>
+  <script src="kb/safety-haccp.js"></script>
   <script src="expert-bot.js"></script>
   <script src="ai-engine.js"></script>
   <script src="app.js"></script>
