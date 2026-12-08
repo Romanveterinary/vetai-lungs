@@ -93,20 +93,12 @@
             <span data-i18n="declarationLabel">№ Декларації виробника (вихід туш)</span>
             <input type="text" id="inputDeclaration" data-i18n-placeholder="declarationPlaceholder" placeholder="Напр.: ДВ-0812 (необов'язково)" />
           </label>
-          <label class="field">
-            <span data-i18n="healthMarkLabel">Позначка придатності (клеймо)</span>
-            <input type="text" id="inputHealthMark" placeholder="UA 22-17-31" />
-          </label>
         </div>
 
         <div class="precheck-card">
           <label class="train-check precheck-ok">
             <input type="checkbox" id="chkPreSlaughterOk" checked />
             <span data-i18n="preSlaughterOkLabel">Передзабійний огляд і FCI: документи та каренцію перевірено, тварини оглянуто, t° в нормі, відпочинок 8 год та водопій забезпечено</span>
-          </label>
-          <label class="train-check precheck-ok">
-            <input type="checkbox" id="chkTrichinellaChillOk" checked />
-            <span data-i18n="trichinellaChillLabel">Проведено трихінелоскопію (негативно), нанесено позначку придатності; м'ясотуші направлено на остигання до 0…+4 °C (реалізація ≥ 12 год)</span>
           </label>
 
           <label class="train-check precheck-warn">
@@ -278,6 +270,20 @@
         </div>
 
         <div class="card report-controls">
+          <div class="precheck-card" style="margin-top:0;margin-bottom:12px;">
+            <label class="train-check precheck-ok">
+              <input type="checkbox" id="chkTrichinellaOk" />
+              <span data-i18n="trichinellaOkLabel">🔬 Проведено трихінелоскопію паралельно з оглядом туш (результат: негативно)</span>
+            </label>
+            <label class="train-check precheck-ok" style="margin-top:8px;">
+              <input type="checkbox" id="chkHealthMarkOk" />
+              <span data-i18n="healthMarkOkLabel">🏷️ Огляд туш/органів завершено (відхилення відбраковано), нанесено позначку придатності; направлено на остигання до 0…+4 °C (реалізація ≥ 12 год)</span>
+            </label>
+            <label class="field" style="margin-top:10px;max-width:260px;">
+              <span data-i18n="healthMarkLabel">Позначка придатності (клеймо)</span>
+              <input type="text" id="inputHealthMark" placeholder="UA 22-17-31" />
+            </label>
+          </div>
           <label class="train-check">
             <input type="checkbox" id="chkCommissionAct" />
             <span data-i18n="commissionToggle">Комісійний акт (додати підписи Власника бійні та Старшого зміни)</span>
