@@ -901,6 +901,58 @@
     await shareOrDownload(blob, filename, "application/pdf");
   }
 
+  async function canvasToPdfPageBlocks(pdf, node, state, scale = 1.6) {
+    const canvas = await window.html2canvas(node, {
+      scale,
+      backgroundColor: "#ffffff",
+      useCORS: true
+    });
+    const imgH = (canvas.height * state.usableW) / canvas.width;
+    if (imgH <= state.usableH) {
+      if (state.y > state.margin && state.y + imgH > state.pageH - state.margin) {
+        pdf.addPage();
+        state.y = state.margin;
+      }
+      pdf.addImage(canvas.toDataURL("image/jpeg", 0.9), "JPEG", state.margin, state.y, state.usableW, imgH);
+      state.y += imgH + 3;
+      return;
+    }
+
+    // Fallback for an unusually tall single block
+    const sliceMaxH = Math.floor((canvas.width * state.usableH) / state.usableW);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    let y = 0;
+    while (y < canvas.height) {
+      if (y > 0 || state.y > state.margin) {
+        pdf.addPage();
+        state.y = state.margin;
+      }
+      let cutY = Math.min(canvas.height, y + sliceMaxH);
+      if (cutY < canvas.height) {
+        cutY = findWhiteRowCut(ctx, canvas.width, cutY, Math.max(y + 40, cutY - 180));
+        if (cutY <= y) cutY = Math.min(canvas.height, y + sliceMaxH);
+      }
+      const sliceH = cutY - y;
+      const sliceCanvas = document.createElement("canvas");
+      sliceCanvas.width = canvas.width;
+      sliceCanvas.height = sliceH;
+      sliceCanvas.getContext("2d").drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+      const renderH = (sliceH * state.usableW) / canvas.width;
+      pdf.addImage(sliceCanvas.toDataURL("image/jpeg", 0.9), "JPEG", state.margin, state.y, state.usableW, renderH);
+      state.y += renderH + 3;
+      y = cutY;
+    }
+  }
+
+  function loadImageDims(dataUrl) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve({ w: img.naturalWidth || 1, h: img.naturalHeight || 1 });
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+  }
+
   async function exportReportPdf() {
     const actEl = document.getElementById("printableAct");
     if (!window.html2canvas || !window.jspdf) {
@@ -909,7 +961,182 @@
     }
     showToast(t("pdfGenerating"));
     try {
-      await renderElementToPdf(actEl, `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`);
+      const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF("p", "mm", "a4");
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 8;
+      const state = {
+        pageW,
+        pageH,
+        margin,
+        usableW: pageW - margin * 2,
+        usableH: pageH - margin * 2,
+        y: margin
+      };
+
+      // Build offscreen fixed-width A4 container so all 6 table columns + lung photos fit cleanly
+      const stage = document.createElement("div");
+      stage.style.cssText = "position:fixed;left:-9999px;top:0;width:780px;background:#fff;color:#111827;font-family:Arial,sans-serif;box-sizing:border-box;";
+      const pdfStyle = document.createElement("style");
+      pdfStyle.textContent = `
+        .pdf-block { width: 780px; background: #fff; color: #111827; padding: 4px 10px; box-sizing: border-box; font-family: Arial, sans-serif; font-size: 12px; line-height: 1.4; }
+        .pdf-block .act-header { text-align: center; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
+        .pdf-block .act-header h2 { margin: 0 0 4px; font-size: 16px; }
+        .pdf-block .act-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 12px; margin-bottom: 10px; }
+        .pdf-block .act-section-title { font-size: 13px; font-weight: 700; margin: 10px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #cbd5e1; }
+        .pdf-block .act-precheck { background: #f0fdf4; border-left: 4px solid #16a34a; padding: 7px 10px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
+        .pdf-block .act-violation { background: #fef2f2; border-left: 4px solid #dc2626; padding: 7px 10px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
+        .pdf-block .act-summary-box { background: #f3f4f6; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px; }
+        .pdf-block .act-corrective { background: #fffbeb; border-left: 4px solid #d97706; padding: 7px 10px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
+        .pdf-block .act-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; margin-bottom: 6px; }
+        .pdf-block .act-table th, .pdf-block .act-table td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
+        .pdf-block .act-table th { background: #f1f5f9; font-weight: 700; }
+        .pdf-block .act-table th:nth-child(1) { width: 8%; }
+        .pdf-block .act-table th:nth-child(2) { width: 18%; }
+        .pdf-block .act-table th:nth-child(3) { width: 22%; }
+        .pdf-block .act-table th:nth-child(4) { width: 18%; }
+        .pdf-block .act-table th:nth-child(5) { width: 18%; }
+        .pdf-block .act-table th:nth-child(6) { width: 16%; }
+        .pdf-block .act-thumb { width: 88px; height: 68px; object-fit: cover; border-radius: 4px; border: 1px solid #94a3b8; display: block; }
+        .pdf-block .act-qr-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: #f8fafc; }
+        .pdf-block .act-qr-box img { width: 92px; height: 92px; display: block; }
+        .pdf-block .act-law { background: #f8fafc; border-left: 4px solid #0284c7; padding: 7px 10px; font-size: 11px; margin: 8px 0; }
+        .pdf-block .act-signatures { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 16px; padding-top: 8px; }
+        .pdf-block .sig-box { flex: 1 1 220px; border-top: 1px solid #334155; padding-top: 4px; font-size: 12px; }
+      `;
+      stage.appendChild(pdfStyle);
+      document.body.appendChild(stage);
+
+      try {
+        const clone = actEl.cloneNode(true);
+        clone.querySelectorAll(".no-print").forEach(n => n.remove());
+
+        // Separate high-res appendix photos from inline thumbnails so they render crisp full-page A4
+        const hasViolation = document.getElementById("chkHasViolation").checked;
+        const appendixImages = [];
+        docPhotos.forEach((u, i) => appendixImages.push({ title: `${dict.docPhotoLabel} #${i + 1}`, url: u }));
+        if (batchMediaUrl && batchMediaType?.startsWith("image/")) {
+          appendixImages.push({ title: dict.batchMediaLabel, url: batchMediaUrl });
+        }
+        if (hasViolation) {
+          violationPhotos.forEach((u, i) => appendixImages.push({ title: `${dict.violationPhotoLabel} #${i + 1}`, url: u }));
+        }
+
+        // Remove raw inline attachment/violation photo thumbs from main body (they go full-size to Appendix)
+        clone.querySelectorAll(".act-violation img").forEach(img => img.remove());
+        Array.from(clone.children).forEach(ch => {
+          if (ch.tagName === "DIV" && !ch.className && ch.querySelector("img")) {
+            ch.remove();
+          }
+        });
+
+        // Group main content into atomic blocks
+        const tableEl = clone.querySelector(".act-table");
+        const preTableNodes = [];
+        const postTableNodes = [];
+        let seenTable = false;
+        Array.from(clone.children).forEach(ch => {
+          if (ch === tableEl) {
+            seenTable = true;
+            return;
+          }
+          if (!seenTable) preTableNodes.push(ch);
+          else postTableNodes.push(ch);
+        });
+
+        const makeBlock = nodes => {
+          const b = document.createElement("div");
+          b.className = "pdf-block";
+          nodes.forEach(n => b.appendChild(n));
+          stage.appendChild(b);
+          return b;
+        };
+
+        // Block 1: Header + Section 1 + Section 2 summary
+        if (preTableNodes.length) {
+          if (appendixImages.length > 0) {
+            const note = document.createElement("div");
+            note.style.cssText = "font-size:11px;color:#475569;margin:4px 0 8px;";
+            note.textContent = `📎 Додатки у повному розмірі А4 наприкінці документа: ${appendixImages.length} фото.`;
+            const sec2Idx = preTableNodes.findIndex(n => n.classList?.contains("act-section-title") && preTableNodes.indexOf(n) > 1);
+            if (sec2Idx > 0) preTableNodes.splice(sec2Idx, 0, note);
+            else preTableNodes.push(note);
+          }
+          const b1 = makeBlock(preTableNodes);
+          await canvasToPdfPageBlocks(pdf, b1, state, 1.6);
+          b1.remove();
+        }
+
+        // Table: split rows into page-safe chunks with repeated <thead>
+        if (tableEl) {
+          const theadHtml = tableEl.querySelector("thead")?.outerHTML || "";
+          const rows = Array.from(tableEl.querySelectorAll("tbody tr"));
+          // Measure row heights inside stage
+          const measWrap = makeBlock([tableEl]);
+          const rowHeights = rows.map(r => r.getBoundingClientRect().height || 90);
+          measWrap.remove();
+
+          let idx = 0;
+          while (idx < rows.length) {
+            const chunk = [];
+            let accH = 42;
+            const maxChunkPx = idx === 0 ? 780 : 880;
+            while (idx < rows.length && (chunk.length === 0 || accH + rowHeights[idx] <= maxChunkPx)) {
+              chunk.push(rows[idx]);
+              accH += rowHeights[idx];
+              idx++;
+            }
+            const subTable = document.createElement("table");
+            subTable.className = "act-table";
+            subTable.innerHTML = theadHtml;
+            const tb = document.createElement("tbody");
+            chunk.forEach(r => tb.appendChild(r));
+            subTable.appendChild(tb);
+            const bTbl = makeBlock([subTable]);
+            await canvasToPdfPageBlocks(pdf, bTbl, state, 1.6);
+            bTbl.remove();
+          }
+        }
+
+        // Closing block: QR + Trichinella/HealthMark + Law + Signatures (kept together cleanly)
+        if (postTableNodes.length) {
+          const bEnd = makeBlock(postTableNodes);
+          await canvasToPdfPageBlocks(pdf, bEnd, state, 1.6);
+          bEnd.remove();
+        }
+
+        // Full-page A4 Appendices for documents & violation photos (direct crisp addImage)
+        for (let i = 0; i < appendixImages.length; i++) {
+          const item = appendixImages[i];
+          pdf.addPage();
+          const hdr = document.createElement("div");
+          hdr.className = "pdf-block";
+          hdr.innerHTML = `<div style="font-size:13px;font-weight:700;border-bottom:1px solid #cbd5e1;padding-bottom:4px;">${escapeHtml(item.title)}</div>`;
+          stage.appendChild(hdr);
+          const hdrCanvas = await window.html2canvas(hdr, { scale: 1.6, backgroundColor: "#ffffff" });
+          hdr.remove();
+          const hdrH = (hdrCanvas.height * state.usableW) / hdrCanvas.width;
+          pdf.addImage(hdrCanvas.toDataURL("image/png"), "PNG", margin, margin, state.usableW, hdrH);
+
+          const dims = await loadImageDims(item.url);
+          const maxImgW = state.usableW;
+          const maxImgH = state.usableH - hdrH - 4;
+          const ratio = Math.min(maxImgW / dims.w, maxImgH / dims.h);
+          const drawW = dims.w * ratio;
+          const drawH = dims.h * ratio;
+          const drawX = margin + (maxImgW - drawW) / 2;
+          const drawY = margin + hdrH + 4;
+          const imgFmt = item.url.startsWith("data:image/png") ? "PNG" : "JPEG";
+          pdf.addImage(item.url, imgFmt, drawX, drawY, drawW, drawH);
+        }
+      } finally {
+        stage.remove();
+      }
+
+      const blob = pdf.output("blob");
+      await shareOrDownload(blob, `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`, "application/pdf");
     } catch (err) {
       showToast("PDF error: " + err.message);
     }
