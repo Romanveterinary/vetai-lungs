@@ -15,7 +15,7 @@
 
   // IndexedDB setup
   const DB_NAME = "VetAILungsDB";
-  const DB_VER = 2;
+  const DB_VER = 3;
   let db = null;
 
   function openDB() {
@@ -32,10 +32,47 @@
         if (!d.objectStoreNames.contains("expertCases")) {
           d.createObjectStore("expertCases", { keyPath: "caseId" });
         }
+        if (!d.objectStoreNames.contains("shiftMedia")) {
+          d.createObjectStore("shiftMedia", { keyPath: "key" });
+        }
       };
       req.onsuccess = () => { db = req.result; resolve(db); };
       req.onerror = () => reject(req.error);
     });
+  }
+
+  async function saveShiftMedia() {
+    if (!db) return;
+    try {
+      await dbPut("shiftMedia", { key: "docPhotos", data: docPhotos });
+      await dbPut("shiftMedia", { key: "violationPhotos", data: violationPhotos });
+      if (batchMediaUrl && batchMediaType?.startsWith("image/")) {
+        await dbPut("shiftMedia", { key: "batchMedia", data: { url: batchMediaUrl, type: batchMediaType } });
+      } else {
+        await dbPut("shiftMedia", { key: "batchMedia", data: null });
+      }
+    } catch (_) {}
+  }
+
+  async function loadShiftMedia() {
+    if (!db) return;
+    try {
+      const items = await dbGetAll("shiftMedia");
+      items.forEach(item => {
+        if (item.key === "docPhotos" && Array.isArray(item.data)) docPhotos = item.data;
+        if (item.key === "violationPhotos" && Array.isArray(item.data)) violationPhotos = item.data;
+        if (item.key === "batchMedia" && item.data?.url) {
+          batchMediaUrl = item.data.url;
+          batchMediaType = item.data.type || "image/jpeg";
+        }
+      });
+      renderThumbGallery("docPhotoPreview", docPhotos);
+      renderThumbGallery("violationPhotoPreview", violationPhotos);
+      if (batchMediaUrl && batchMediaType?.startsWith("image/")) {
+        const prev = document.getElementById("batchMediaPreview");
+        if (prev) prev.innerHTML = `<img src="${batchMediaUrl}" alt="batch" />`;
+      }
+    } catch (_) {}
   }
 
   function dbAdd(storeName, item) {
@@ -773,7 +810,7 @@
       const qr = window.qrcode(0, "L");
       qr.addData(url);
       qr.make();
-      return qr.createDataURL(4, 2);
+      return qr.createDataURL(6, 4);
     } catch (_) {
       return null;
     }
@@ -807,6 +844,7 @@
       wrap.querySelector(".thumb-del").addEventListener("click", () => {
         arr.splice(idx, 1);
         renderThumbGallery(containerId, arr);
+        saveShiftMedia();
       });
       box.appendChild(wrap);
     });
@@ -901,19 +939,21 @@
     await shareOrDownload(blob, filename, "application/pdf");
   }
 
-  async function canvasToPdfPageBlocks(pdf, node, state, scale = 1.6) {
+  async function canvasToPdfPageBlocks(pdf, node, state, scale = 1.6, usePng = false) {
     const canvas = await window.html2canvas(node, {
       scale,
       backgroundColor: "#ffffff",
       useCORS: true
     });
+    const imgFmt = usePng ? "PNG" : "JPEG";
+    const imgData = usePng ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.9);
     const imgH = (canvas.height * state.usableW) / canvas.width;
     if (imgH <= state.usableH) {
       if (state.y > state.margin && state.y + imgH > state.pageH - state.margin) {
         pdf.addPage();
         state.y = state.margin;
       }
-      pdf.addImage(canvas.toDataURL("image/jpeg", 0.9), "JPEG", state.margin, state.y, state.usableW, imgH);
+      pdf.addImage(imgData, imgFmt, state.margin, state.y, state.usableW, imgH);
       state.y += imgH + 3;
       return;
     }
@@ -1001,7 +1041,7 @@
         .pdf-block .act-table th:nth-child(6) { width: 16%; }
         .pdf-block .act-thumb { width: 88px; height: 68px; object-fit: cover; border-radius: 4px; border: 1px solid #94a3b8; display: block; }
         .pdf-block .act-qr-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: #f8fafc; }
-        .pdf-block .act-qr-box img { width: 92px; height: 92px; display: block; }
+        .pdf-block .act-qr-box img { width: 140px; height: 140px; display: block; image-rendering: pixelated; }
         .pdf-block .act-law { background: #f8fafc; border-left: 4px solid #0284c7; padding: 7px 10px; font-size: 11px; margin: 8px 0; }
         .pdf-block .act-signatures { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 16px; padding-top: 8px; }
         .pdf-block .sig-box { flex: 1 1 220px; border-top: 1px solid #334155; padding-top: 4px; font-size: 12px; }
@@ -1080,9 +1120,18 @@
 
           let idx = 0;
           while (idx < rows.length) {
+            const remMm = state.pageH - state.margin - state.y;
+            let remPx = Math.floor((remMm * 780) / state.usableW) - 52;
+            if (remPx < rowHeights[idx] + 20) {
+              if (state.y > state.margin) {
+                pdf.addPage();
+                state.y = state.margin;
+              }
+              remPx = 940;
+            }
             const chunk = [];
             let accH = 42;
-            const maxChunkPx = idx === 0 ? 780 : 880;
+            const maxChunkPx = Math.min(940, remPx);
             while (idx < rows.length && (chunk.length === 0 || accH + rowHeights[idx] <= maxChunkPx)) {
               chunk.push(rows[idx]);
               accH += rowHeights[idx];
@@ -1100,10 +1149,10 @@
           }
         }
 
-        // Closing block: QR + Trichinella/HealthMark + Law + Signatures (kept together cleanly)
+        // Closing block: QR + Trichinella/HealthMark + Law + Signatures (lossless PNG for razor-sharp QR)
         if (postTableNodes.length) {
           const bEnd = makeBlock(postTableNodes);
-          await canvasToPdfPageBlocks(pdf, bEnd, state, 1.6);
+          await canvasToPdfPageBlocks(pdf, bEnd, state, 1.8, true);
           bEnd.remove();
         }
 
@@ -1198,6 +1247,7 @@
   // Init
   window.addEventListener("DOMContentLoaded", async () => {
     await openDB();
+    await loadShiftMedia();
     loadShiftMeta();
     bindShiftMeta();
     await updateBadges();
@@ -1219,13 +1269,14 @@
     });
     document.getElementById("btnGoInspect").addEventListener("click", () => switchTab("inspect"));
 
-    // Shift attachments (multi-photo support)
+    // Shift attachments (multi-photo support, persisted in IndexedDB)
     document.getElementById("inputDocPhoto").addEventListener("change", async e => {
       const files = Array.from(e.target.files || []);
       for (const f of files) {
         docPhotos.push(await compressImageFile(f));
       }
       renderThumbGallery("docPhotoPreview", docPhotos);
+      await saveShiftMedia();
       e.target.value = "";
     });
     document.getElementById("inputBatchMedia").addEventListener("change", async e => {
@@ -1236,6 +1287,7 @@
       document.getElementById("batchMediaPreview").innerHTML = f.type.startsWith("video/")
         ? `<video src="${batchMediaUrl}" controls></video>`
         : `<img src="${batchMediaUrl}" alt="batch" />`;
+      await saveShiftMedia();
     });
 
     document.getElementById("inputViolationPhoto").addEventListener("change", async e => {
@@ -1244,6 +1296,7 @@
         violationPhotos.push(await compressImageFile(f));
       }
       renderThumbGallery("violationPhotoPreview", violationPhotos);
+      await saveShiftMedia();
       e.target.value = "";
     });
     document.getElementById("btnCloseTrace").addEventListener("click", () => {
@@ -1300,6 +1353,15 @@
     document.getElementById("btnClearShift").addEventListener("click", async () => {
       if (!confirm(t("confirmClear"))) return;
       await dbClear("inspections");
+      await dbClear("shiftMedia");
+      docPhotos = [];
+      violationPhotos = [];
+      batchMediaUrl = null;
+      batchMediaType = null;
+      renderThumbGallery("docPhotoPreview", docPhotos);
+      renderThumbGallery("violationPhotoPreview", violationPhotos);
+      const bmPrev = document.getElementById("batchMediaPreview");
+      if (bmPrev) bmPrev.innerHTML = "";
       await updateBadges();
       renderReport();
     });
