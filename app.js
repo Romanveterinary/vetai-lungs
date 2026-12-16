@@ -1345,13 +1345,7 @@
       btn.addEventListener("click", () => setDecision(btn.dataset.decision));
     });
 
-    document.getElementById("btnSaveInspection").addEventListener("click", saveCurrentInspection);
-    document.getElementById("btnPrintPdf").addEventListener("click", exportReportPdf);
-    document.getElementById("btnPrintNative").addEventListener("click", () => window.print());
-    document.getElementById("btnExportHtml").addEventListener("click", exportReportHtml);
-    document.getElementById("btnExportTrain").addEventListener("click", exportTrainingBank);
-    document.getElementById("btnClearShift").addEventListener("click", async () => {
-      if (!confirm(t("confirmClear"))) return;
+    async function resetBatchForNextShift() {
       await dbClear("inspections");
       await dbClear("shiftMedia");
       docPhotos = [];
@@ -1362,8 +1356,46 @@
       renderThumbGallery("violationPhotoPreview", violationPhotos);
       const bmPrev = document.getElementById("batchMediaPreview");
       if (bmPrev) bmPrev.innerHTML = "";
+
+      const BATCH_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputDeclaration", "inputViolationNote"];
+      BATCH_FIELDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = "";
+        localStorage.removeItem("vetai_" + id);
+      });
+
+      const violEl = document.getElementById("chkHasViolation");
+      if (violEl) violEl.checked = false;
+      localStorage.setItem("vetai_hasViol", "0");
+      document.getElementById("violationBox")?.classList.add("hidden");
+
+      const trichEl = document.getElementById("chkTrichinellaOk");
+      if (trichEl) trichEl.checked = false;
+      localStorage.setItem("vetai_trichOk", "0");
+
+      const hmOkEl = document.getElementById("chkHealthMarkOk");
+      if (hmOkEl) hmOkEl.checked = false;
+      localStorage.setItem("vetai_hmOk", "0");
+
       await updateBadges();
       renderReport();
+    }
+
+    document.getElementById("btnSaveInspection").addEventListener("click", saveCurrentInspection);
+    document.getElementById("btnPrintPdf").addEventListener("click", exportReportPdf);
+    document.getElementById("btnFinishShift").addEventListener("click", async () => {
+      if (!confirm(t("confirmFinishShift"))) return;
+      await exportReportPdf();
+      await resetBatchForNextShift();
+      showToast(t("shiftFinishedToast"));
+      switchTab("shift");
+    });
+    document.getElementById("btnPrintNative").addEventListener("click", () => window.print());
+    document.getElementById("btnExportHtml").addEventListener("click", exportReportHtml);
+    document.getElementById("btnExportTrain").addEventListener("click", exportTrainingBank);
+    document.getElementById("btnClearShift").addEventListener("click", async () => {
+      if (!confirm(t("confirmClear"))) return;
+      await resetBatchForNextShift();
     });
 
     document.getElementById("btnExit").addEventListener("click", () => {
