@@ -160,7 +160,7 @@
   }
 
   // Save/load shift metadata
-  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote"];
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote", "inputShopName", "inputLabReport", "inputWorkshopHead"];
   function loadShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
       const el = document.getElementById(id);
@@ -172,6 +172,12 @@
     if (speciesEl && !speciesEl.value.trim()) speciesEl.value = t("speciesDefault");
     const hmEl = document.getElementById("inputHealthMark");
     if (hmEl && !hmEl.value.trim()) hmEl.value = "UA 22-17-31";
+    const shopEl = document.getElementById("inputShopName");
+    if (shopEl && !shopEl.value.trim()) shopEl.value = "м-н М'яско, вул. Панаса Мирного 2, м. Хмельницький";
+    const labEl = document.getElementById("inputLabReport");
+    if (labEl && !labEl.value.trim()) labEl.value = "НВЦ СМС м. Хмельницький, вул. Свободи 7, № 529 від 11/05/2026 р.";
+    const whEl = document.getElementById("inputWorkshopHead");
+    if (whEl && !whEl.value.trim()) whEl.value = "Стельмах Д.О.";
 
     const preOk = localStorage.getItem("vetai_preOk");
     document.getElementById("chkPreSlaughterOk").checked = preOk === null ? true : preOk === "1";
@@ -786,6 +792,8 @@
       ? `<div class="act-corrective"><strong>⚠️ ${dict.corrTitle}:</strong> ${correctiveItems.map(escapeHtml).join("; ")}</div>`
       : "";
 
+    const slaughterDate = new Date().toLocaleDateString("uk-UA");
+    const abattoirName = owner !== "________________" ? `ФОП ${owner}` : "ФОП Стельмах В.Д.";
     const tracePayload = {
       f: farm,
       b: batch,
@@ -797,6 +805,8 @@
       n: totalInspected,
       p: withPathology,
       o: owner,
+      ab: `${abattoirName} (a-UA-22-17-31-SH-SP-V-MM-MP)`,
+      sd: slaughterDate,
       v: vet,
       l: location,
       t: new Date().toISOString().slice(0, 16).replace("T", " "),
@@ -942,10 +952,10 @@
       const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
       const body = document.getElementById("traceCardBody");
       body.innerHTML = `
-        <div class="trace-step"><strong>1. ${dict.farmLabel}:</strong> ${escapeHtml(payload.f)}<br/><small>${dict.batchLabel}: ${escapeHtml(payload.b)} | ${dict.docPhotoLabel}: ${payload.docs || 0}</small></div>
-        <div class="trace-step"><strong>2. ${dict.signOwner}:</strong> ${escapeHtml(payload.o)}<br/><small>${dict.locationLabel}: ${escapeHtml(payload.l)} | ${payload.t}</small></div>
+        <div class="trace-step"><strong>1. ${dict.farmLabel} (Україна):</strong> ${escapeHtml(payload.f)}<br/><small>${dict.batchLabel}: ${escapeHtml(payload.b)} | ${dict.docPhotoLabel}: ${payload.docs || 0}</small></div>
+        <div class="trace-step"><strong>2. Забійний пункт та дата забою:</strong> ${escapeHtml(payload.ab || payload.o)}<br/><small>Дата забою: ${escapeHtml(payload.sd || payload.t)} | ${dict.locationLabel}: ${escapeHtml(payload.l)}</small></div>
         <div class="trace-step"><strong>3. ${dict.actSec2}:</strong> ${escapeHtml(payload.s)} (${escapeHtml(payload.h)})<br/><small>${dict.statTotal}: ${payload.n} | ${dict.statPathology}: ${payload.p} | ${payload.ok ? "✅ OK" : "⚠️"}</small></div>
-        <div class="trace-step"><strong>4. ${dict.declarationLabel}:</strong> ${escapeHtml(payload.d)}<br/><small>${dict.healthMarkLabel}: ${payload.hmOk && payload.hm ? `${escapeHtml(payload.hm)} (остигання ≥12 год, 0…+4 °C)` : "—"} | ${dict.signVet}: ${escapeHtml(payload.v)}${payload.tr ? " | 🔬 Трихінелоскопія (-)" : ""}</small></div>
+        <div class="trace-step"><strong>4. ${dict.declarationLabel}:</strong> ${escapeHtml(payload.d)}<br/><small>${dict.healthMarkLabel}: ${payload.hmOk && payload.hm ? escapeHtml(payload.hm) : "—"} | ${dict.signVet}: ${escapeHtml(payload.v)}${payload.tr ? " | 🔬 Трихінелоскопія (-)" : ""}</small></div>
       `;
       document.getElementById("traceOverlay").classList.remove("hidden");
     } catch (_) {}
@@ -1511,6 +1521,83 @@
 
     document.getElementById("btnSaveInspection").addEventListener("click", saveCurrentInspection);
     document.getElementById("btnPrintPdf").addEventListener("click", exportReportPdf);
+
+    async function exportStoreDeclaration(type, fmt) {
+      if (!window.VetAIDeclaration) return;
+      const records = db ? await dbGetAll("inspections") : [];
+      const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
+      const farm = document.getElementById("inputFarm").value.trim() || "—";
+      const batch = document.getElementById("inputBatch").value.trim() || "—";
+      const heads = document.getElementById("inputHeads").value.trim() || "—";
+      const vet = document.getElementById("inputVet").value.trim() || "—";
+      const owner = document.getElementById("inputOwner").value.trim() || "Стельмах В.Д.";
+      const species = document.getElementById("inputSpecies").value.trim() || dict.speciesDefault;
+      const location = document.getElementById("inputLocation").value.trim() || "—";
+      const declarationNo = document.getElementById("inputDeclaration").value.trim();
+      const healthMark = document.getElementById("inputHealthMark")?.value.trim() || "UA 22-17-31";
+      const trichOk = Boolean(document.getElementById("chkTrichinellaOk")?.checked);
+      const hmOk = Boolean(document.getElementById("chkHealthMarkOk")?.checked);
+      const preOk = document.getElementById("chkPreSlaughterOk").checked;
+      const hasViolation = document.getElementById("chkHasViolation").checked;
+      const shopName = document.getElementById("inputShopName")?.value.trim() || "м-н М'яско, вул. Панаса Мирного 2";
+      const labReport = document.getElementById("inputLabReport")?.value.trim() || "НВЦ СМС м. Хмельницький, № 529 від 11/05/2026 р.";
+      const workshopHead = document.getElementById("inputWorkshopHead")?.value.trim() || "Стельмах Д.О.";
+      const slaughterDate = new Date().toLocaleDateString("uk-UA");
+      const visualNormalCount = Math.max(0, parseInt(document.getElementById("inputVisualNormalCount")?.value || "0", 10) || 0);
+      const totalInspected = visualNormalCount + records.length;
+      const withPathology = records.filter(r => r.vetSelected.some(c => c !== "healthy")).length;
+
+      const payload = {
+        f: farm,
+        b: batch,
+        d: declarationNo || "—",
+        hm: hmOk ? healthMark : healthMark,
+        hmOk: hmOk ? 1 : 0,
+        s: species,
+        h: heads,
+        n: totalInspected,
+        p: withPathology,
+        o: owner,
+        ab: `ФОП ${owner} (a-UA-22-17-31-SH-SP-V-MM-MP)`,
+        sd: slaughterDate,
+        v: vet,
+        l: location,
+        t: new Date().toISOString().slice(0, 16).replace("T", " "),
+        ok: preOk && !hasViolation ? 1 : 0,
+        tr: trichOk ? 1 : 0,
+        docs: docPhotos.length
+      };
+      const qrDataUrl = buildTraceQrDataUrl(payload);
+      const meta = {
+        type,
+        declarationNo,
+        farm,
+        batch,
+        slaughterDate,
+        abattoirName: `ФОП ${owner}`,
+        permitNo: "a-UA-22-17-31-SH-SP-V-MM-MP",
+        abattoirAddress: "Україна, Хмельницька обл., с. Малиничі, вул. Львів–Кіровоград–Знам'янка, 230 км",
+        healthMark,
+        trichinellaOk: trichOk,
+        shopName,
+        labReport,
+        workshopHead
+      };
+      const slug = type === "half_carcasses" ? "Napivtushi" : "Obvalene_Myaso";
+      const dt = new Date().toISOString().slice(0, 10);
+      if (fmt === "docx") {
+        const blob = await window.VetAIDeclaration.buildDocxBlob(meta, qrDataUrl);
+        await shareOrDownload(blob, `Deklaratsiya_${slug}_${dt}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+      } else {
+        const blob = await window.VetAIDeclaration.buildXlsxBlob(meta, qrDataUrl);
+        await shareOrDownload(blob, `Deklaratsiya_${slug}_${dt}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      }
+    }
+
+    document.getElementById("btnDeclHalfDocx")?.addEventListener("click", () => exportStoreDeclaration("half_carcasses", "docx"));
+    document.getElementById("btnDeclHalfXlsx")?.addEventListener("click", () => exportStoreDeclaration("half_carcasses", "xlsx"));
+    document.getElementById("btnDeclMeatDocx")?.addEventListener("click", () => exportStoreDeclaration("deboned_meat", "docx"));
+    document.getElementById("btnDeclMeatXlsx")?.addEventListener("click", () => exportStoreDeclaration("deboned_meat", "xlsx"));
     document.getElementById("btnFinishShift").addEventListener("click", async () => {
       if (!confirm(t("confirmFinishShift"))) return;
       await exportReportPdf();

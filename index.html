@@ -308,6 +308,29 @@
             <button type="button" class="btn btn-primary btn-lg" id="btnPrintPdf">📄 <span data-i18n="printPdfBtn">Зберегти Акт (PDF)</span></button>
             <button type="button" class="btn btn-success btn-lg" id="btnFinishShift">✅ <span data-i18n="finishShiftBtn">Закінчити зміну і зберегти Акт</span></button>
           </div>
+          <div class="precheck-card" style="margin-top:12px;">
+            <div style="font-weight:700;margin-bottom:8px;" data-i18n="storeDeclTitle">🏪 Декларації виробника для магазину (редаговані, з QR-кодом)</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+              <label class="field">
+                <span data-i18n="shopNameLabel">Магазин / точка реалізації</span>
+                <input type="text" id="inputShopName" placeholder="м-н М'яско, вул. Панаса Мирного 2" />
+              </label>
+              <label class="field">
+                <span data-i18n="labReportLabel">Лаб. дослідження (№ та дата)</span>
+                <input type="text" id="inputLabReport" placeholder="НВЦ СМС м. Хмельницький, № 529 від 11/05/2026 р." />
+              </label>
+              <label class="field">
+                <span data-i18n="workshopHeadLabel">Начальник м'ясного цеху</span>
+                <input type="text" id="inputWorkshopHead" placeholder="Стельмах Д.О." />
+              </label>
+            </div>
+            <div class="actions-row wrap" style="margin-top:10px;gap:8px;">
+              <button type="button" class="btn btn-secondary" id="btnDeclHalfDocx">📝 <span data-i18n="declHalfDocxBtn">Напівтуші (Word .docx)</span></button>
+              <button type="button" class="btn btn-secondary" id="btnDeclHalfXlsx">📊 <span data-i18n="declHalfXlsxBtn">Напівтуші (Excel .xlsx)</span></button>
+              <button type="button" class="btn btn-secondary" id="btnDeclMeatDocx">📝 <span data-i18n="declMeatDocxBtn">Обвалене м'ясо (Word .docx)</span></button>
+              <button type="button" class="btn btn-secondary" id="btnDeclMeatXlsx">📊 <span data-i18n="declMeatXlsxBtn">Обвалене м'ясо (Excel .xlsx)</span></button>
+            </div>
+          </div>
           <details class="more-tools">
             <summary data-i18n="moreToolsLabel">⚙️ Додатково / Папка навчання (.zip)</summary>
             <div class="actions-row wrap" style="margin-top:10px;">
@@ -457,6 +480,7 @@
   <script src="kb/safety-haccp.js"></script>
   <script src="expert-bot.js"></script>
   <script src="ai-engine.js"></script>
+  <script src="declaration-export.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
