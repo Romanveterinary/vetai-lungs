@@ -272,6 +272,22 @@
         <div class="card report-controls">
           <div class="precheck-card" style="margin-top:0;margin-bottom:12px;">
             <label class="train-check precheck-ok">
+              <input type="checkbox" id="chkVisualNormalRest" />
+              <span data-i18n="visualNormalToggle">Решта партії оглянута візуально (без фото) — норма</span>
+            </label>
+            <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;">
+              <label class="field" style="flex:1;min-width:190px;max-width:260px;">
+                <span data-i18n="visualNormalCountLabel">Норма без фото (голів)</span>
+                <input type="number" id="inputVisualNormalCount" min="0" value="0" />
+              </label>
+              <label class="field" style="flex:1;min-width:190px;max-width:280px;">
+                <span data-i18n="declarationLabel">№ Декларації виробника (вихід туш)</span>
+                <input type="text" id="inputDeclarationReport" data-i18n-placeholder="declarationPlaceholder" placeholder="Напр.: ДВ-0812 (необов'язково)" />
+              </label>
+            </div>
+          </div>
+          <div class="precheck-card" style="margin-top:0;margin-bottom:12px;">
+            <label class="train-check precheck-ok">
               <input type="checkbox" id="chkTrichinellaOk" />
               <span data-i18n="trichinellaOkLabel">🔬 Проведено трихінелоскопію паралельно з оглядом туш (результат: негативно)</span>
             </label>

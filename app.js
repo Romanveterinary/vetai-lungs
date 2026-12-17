@@ -111,6 +111,15 @@
     });
   }
 
+  function dbDelete(storeName, key) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, "readwrite");
+      tx.objectStore(storeName).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+
   function t(path) {
     const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
     return path.split(".").reduce((o, k) => (o ? o[k] : undefined), dict) || path;
@@ -182,6 +191,17 @@
 
     const comm = localStorage.getItem("vetai_commission") === "1";
     document.getElementById("chkCommissionAct").checked = comm;
+
+    const visRestEl = document.getElementById("chkVisualNormalRest");
+    if (visRestEl) visRestEl.checked = localStorage.getItem("vetai_visualRest") === "1";
+    const visCntEl = document.getElementById("inputVisualNormalCount");
+    if (visCntEl) {
+      const savedCnt = localStorage.getItem("vetai_visualNormalCount");
+      visCntEl.value = savedCnt !== null ? savedCnt : "0";
+    }
+    const declRepEl = document.getElementById("inputDeclarationReport");
+    const declMainEl = document.getElementById("inputDeclaration");
+    if (declRepEl && declMainEl) declRepEl.value = declMainEl.value;
   }
   function bindShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
@@ -189,7 +209,30 @@
       if (!el) return;
       el.addEventListener("input", e => {
         localStorage.setItem("vetai_" + id, e.target.value);
+        if (id === "inputDeclaration") {
+          const declRep = document.getElementById("inputDeclarationReport");
+          if (declRep) declRep.value = e.target.value;
+          renderReport();
+        }
+        if (id === "inputHeads") {
+          syncVisualNormalAuto();
+        }
       });
+    });
+    document.getElementById("inputDeclarationReport")?.addEventListener("input", e => {
+      const declMain = document.getElementById("inputDeclaration");
+      if (declMain) declMain.value = e.target.value;
+      localStorage.setItem("vetai_inputDeclaration", e.target.value);
+      renderReport();
+    });
+    document.getElementById("chkVisualNormalRest")?.addEventListener("change", e => {
+      localStorage.setItem("vetai_visualRest", e.target.checked ? "1" : "0");
+      if (e.target.checked) syncVisualNormalAuto(true);
+      else renderReport();
+    });
+    document.getElementById("inputVisualNormalCount")?.addEventListener("input", e => {
+      localStorage.setItem("vetai_visualNormalCount", e.target.value);
+      renderReport();
     });
     document.getElementById("chkPreSlaughterOk").addEventListener("change", e => {
       localStorage.setItem("vetai_preOk", e.target.checked ? "1" : "0");
@@ -379,8 +422,11 @@
     // Auto-check classes detected by AI
     checkedClasses = new Set();
     if (res.organDetected) {
-      for (const cls of window.VetAIEngine.CLASSES) {
-        if (res.classMaxProb[cls] > 0) checkedClasses.add(cls);
+      const pathClasses = window.VetAIEngine.CLASSES.filter(c => c !== "healthy" && res.classMaxProb[c] > 0);
+      if (pathClasses.length > 0) {
+        pathClasses.forEach(c => checkedClasses.add(c));
+      } else if (res.classMaxProb.healthy > 0) {
+        checkedClasses.add("healthy");
       }
     }
 
@@ -426,8 +472,16 @@
       `;
       label.querySelector("input").addEventListener("change", e => {
         if (e.target.checked) {
-          checkedClasses.add(cls);
-          // If vet checks healthy manually, uncheck pathologies if they want? Keep flexible (multi-select).
+          if (cls === "healthy") {
+            checkedClasses.clear();
+            checkedClasses.add("healthy");
+          } else {
+            checkedClasses.delete("healthy");
+            checkedClasses.add(cls);
+          }
+          renderChecklist();
+          renderRecommendations();
+          return;
         } else {
           checkedClasses.delete(cls);
         }
@@ -471,6 +525,23 @@
     a.remove();
   }
 
+  let isSavingInspection = false;
+
+  async function syncVisualNormalAuto(force = false) {
+    const chk = document.getElementById("chkVisualNormalRest");
+    const inp = document.getElementById("inputVisualNormalCount");
+    if (!chk || !inp) return;
+    if (!chk.checked && !force) return;
+    const heads = parseInt(document.getElementById("inputHeads")?.value || "0", 10) || 0;
+    const all = db ? await dbGetAll("inspections") : [];
+    const photoCnt = all.filter(r => !r.quickNormal).length;
+    const quickCnt = all.filter(r => r.quickNormal).length;
+    const val = Math.max(0, heads - photoCnt - quickCnt);
+    inp.value = String(val);
+    localStorage.setItem("vetai_visualNormalCount", String(val));
+    renderReport();
+  }
+
   async function saveQuickNormal() {
     const farm = document.getElementById("inputFarm").value.trim() || "—";
     const batch = document.getElementById("inputBatch").value.trim() || "—";
@@ -491,62 +562,91 @@
     await dbAdd("inspections", record);
     showToast(t("quickNormalToast"));
     await updateBadges();
+    await syncVisualNormalAuto();
   }
 
   async function saveCurrentInspection() {
-    if (!currentPhotoDataUrl) return;
-    const farm = document.getElementById("inputFarm").value.trim() || "—";
-    const batch = document.getElementById("inputBatch").value.trim() || "—";
-    const vetSelected = Array.from(checkedClasses);
-    if (vetSelected.length === 0) vetSelected.push("healthy");
+    if (!currentPhotoDataUrl || isSavingInspection) return;
+    const btn = document.getElementById("btnSaveInspection");
+    isSavingInspection = true;
+    if (btn) btn.disabled = true;
 
-    const aiDetected = currentAiResult
-      ? window.VetAIEngine.CLASSES.filter(c => currentAiResult.classMaxProb[c] > 0)
-      : [];
+    try {
+      const existing = await dbGetAll("inspections");
+      const photoExisting = existing.filter(r => !r.quickNormal);
+      const last = photoExisting[photoExisting.length - 1];
+      if (last && Date.now() - Date.parse(last.timestamp) < 15000) {
+        const sameImg = last.photoOverlay === currentPhotoDataUrl;
+        const curProbs = currentAiResult ? JSON.stringify(currentAiResult.classMaxProb) : "{}";
+        const lastProbs = JSON.stringify(last.aiProbs || {});
+        const sameAi = curProbs === lastProbs && (currentAiResult?.affectedPct || 0) === (last.affectedPct || 0);
+        if (sameImg || sameAi) {
+          if (!confirm(t("duplicateConfirm"))) return;
+        }
+      }
 
-    const aiSet = new Set(aiDetected);
-    const vetSet = new Set(vetSelected);
-    const agreed = aiSet.size === vetSet.size && [...aiSet].every(x => vetSet.has(x));
+      const farm = document.getElementById("inputFarm").value.trim() || "—";
+      const batch = document.getElementById("inputBatch").value.trim() || "—";
+      const vetSelected = Array.from(checkedClasses);
+      if (vetSelected.length === 0) vetSelected.push("healthy");
+      if (vetSelected.length > 1 && vetSelected.includes("healthy")) {
+        vetSelected.splice(vetSelected.indexOf("healthy"), 1);
+      }
 
-    const record = {
-      timestamp: new Date().toISOString(),
-      farm,
-      batch,
-      quickNormal: false,
-      aiDetected,
-      aiProbs: currentAiResult ? currentAiResult.classMaxProb : {},
-      affectedPct: currentAiResult ? currentAiResult.affectedPct : 0,
-      vetSelected,
-      agreed,
-      decision: currentDecision,
-      comment: document.getElementById("vetComment").value.trim(),
-      photoOverlay: currentPhotoDataUrl
-    };
+      const aiDetected = currentAiResult
+        ? window.VetAIEngine.CLASSES.filter(c => currentAiResult.classMaxProb[c] > 0)
+        : [];
 
-    await dbAdd("inspections", record);
+      const aiSet = new Set(aiDetected);
+      const vetSet = new Set(vetSelected);
+      const agreed = aiSet.size === vetSet.size && [...aiSet].every(x => vetSet.has(x));
 
-    // Silently store clean original image in training bank for future labeling
-    if (currentRawPhotoDataUrl) {
-      await dbAdd("trainBank", {
-        timestamp: record.timestamp,
+      const record = {
+        timestamp: new Date().toISOString(),
         farm,
+        batch,
+        quickNormal: false,
         aiDetected,
-        vetLabels: vetSelected,
-        status: agreed ? "confirmed" : "corrected_by_vet",
-        rawImage: currentRawPhotoDataUrl
-      });
-    }
+        aiProbs: currentAiResult ? currentAiResult.classMaxProb : {},
+        affectedPct: currentAiResult ? currentAiResult.affectedPct : 0,
+        vetSelected,
+        agreed,
+        decision: currentDecision,
+        comment: document.getElementById("vetComment").value.trim(),
+        photoOverlay: currentPhotoDataUrl
+      };
 
-    // Save highlighted photo locally to phone Downloads if enabled
-    if (document.getElementById("chkAutoSavePhone").checked) {
-      const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      const label = vetSelected[0] || "lung";
-      downloadDataUrl(currentPhotoDataUrl, `VetAI_AI_${label}_${ts}.jpg`);
-    }
+      await dbAdd("inspections", record);
 
-    document.getElementById("vetComment").value = "";
-    showToast(t("savedToast"));
-    await updateBadges();
+      // Silently store clean original image in training bank for future labeling
+      if (currentRawPhotoDataUrl) {
+        await dbAdd("trainBank", {
+          timestamp: record.timestamp,
+          farm,
+          aiDetected,
+          vetLabels: vetSelected,
+          status: agreed ? "confirmed" : "corrected_by_vet",
+          rawImage: currentRawPhotoDataUrl
+        });
+      }
+
+      // Save highlighted photo locally to phone Downloads if enabled
+      if (document.getElementById("chkAutoSavePhone").checked) {
+        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        const label = vetSelected[0] || "lung";
+        downloadDataUrl(currentPhotoDataUrl, `VetAI_AI_${label}_${ts}.jpg`);
+      }
+
+      document.getElementById("vetComment").value = "";
+      showToast(t("savedToast"));
+      await updateBadges();
+      await syncVisualNormalAuto();
+    } finally {
+      setTimeout(() => {
+        isSavingInspection = false;
+        if (btn && currentPhotoDataUrl) btn.disabled = false;
+      }, 1200);
+    }
   }
 
   async function updateBadges() {
@@ -560,16 +660,24 @@
     const trainItems = await dbGetAll("trainBank");
     const dict = window.VETAI_I18N[currentLang];
 
+    const photoRecords = records.filter(r => !r.quickNormal);
+    const quickNormals = records.filter(r => r.quickNormal).length;
+    const visualNormalCount = Math.max(0, parseInt(document.getElementById("inputVisualNormalCount")?.value || "0", 10) || 0);
+    const normalNoPhoto = quickNormals + visualNormalCount;
+    const totalInspected = normalNoPhoto + photoRecords.length;
+
     document.getElementById("reportCountBadge").textContent = records.length;
-    document.getElementById("statTotalVal").textContent = records.length;
+    document.getElementById("statTotalVal").textContent = totalInspected;
     document.getElementById("statTrainVal").textContent = trainItems.length;
 
     const withPathology = records.filter(r => r.vetSelected.some(c => c !== "healthy")).length;
-    const pathPct = records.length ? Math.round((withPathology / records.length) * 100) : 0;
-    const agreedCount = records.filter(r => r.agreed).length;
-    const agreePct = records.length ? Math.round((agreedCount / records.length) * 100) : 0;
+    const pathPctRaw = totalInspected ? (withPathology / totalInspected) * 100 : 0;
+    const pathPctStr = Number.isInteger(pathPctRaw) ? String(pathPctRaw) : pathPctRaw.toFixed(1).replace(/\.0$/, "");
+    // AI Agreement is strictly measured on photo records only
+    const agreedCount = photoRecords.filter(r => r.agreed).length;
+    const agreePct = photoRecords.length ? Math.round((agreedCount / photoRecords.length) * 100) : 0;
 
-    document.getElementById("statPathologyVal").textContent = `${pathPct}%`;
+    document.getElementById("statPathologyVal").textContent = `${pathPctStr}%`;
     document.getElementById("statAgreementVal").textContent = `${agreePct}%`;
 
     // Farm risk table
@@ -615,14 +723,13 @@
     const violationNote = document.getElementById("inputViolationNote").value.trim();
     const nowStr = new Date().toLocaleString(currentLang === "uk" ? "uk-UA" : currentLang === "pt" ? "pt-BR" : "en-GB");
 
-    const quickNormals = records.filter(r => r.quickNormal).length;
-    const photoRecords = records.filter(r => !r.quickNormal);
     const decCounts = { approved: 0, trimmed: 0, processing: 0, condemned: 0 };
     let hemoCount = 0;
     records.forEach(r => {
       if (decCounts[r.decision] !== undefined) decCounts[r.decision]++;
       if (r.vetSelected && r.vetSelected.includes("hemoaspiration")) hemoCount++;
     });
+    const approvedTotal = decCounts.approved + visualNormalCount;
 
     let rowsHtml = "";
     photoRecords.forEach((r, idx) => {
@@ -634,7 +741,7 @@
       const decTxt = dict.decisions[r.decision] || r.decision;
       rowsHtml += `
         <tr>
-          <td>${idx + 1} (${timeStr})</td>
+          <td>${idx + 1} (${timeStr}) <button type="button" class="btn-del-row no-print" data-id="${r.id}" title="Delete" style="border:none;background:transparent;cursor:pointer;padding:0 2px;font-size:13px;">🗑️</button></td>
           <td>${escapeHtml(r.farm)} / ${escapeHtml(r.batch)}</td>
           <td>${aiTxt}<br/><small>${dict.affectedArea}: ${r.affectedPct}%</small></td>
           <td><strong>${vetTxt}</strong>${r.comment ? `<br/><small>${escapeHtml(r.comment)}</small>` : ""}</td>
@@ -672,7 +779,7 @@
     if (decCounts.trimmed > 0) correctiveItems.push(`${dict.decisions.trimmed}: ${decCounts.trimmed}`);
     if (decCounts.processing > 0) correctiveItems.push(`${dict.decisions.processing}: ${decCounts.processing}`);
     if (decCounts.condemned > 0) correctiveItems.push(`${dict.decisions.condemned}: ${decCounts.condemned}`);
-    if (records.length >= 3 && hemoCount >= 2 && hemoCount / records.length >= 0.1) {
+    if (totalInspected >= 3 && hemoCount >= 2 && hemoCount / totalInspected >= 0.1) {
       correctiveItems.push(dict.corrHemoTech);
     }
     const correctiveHtml = correctiveItems.length > 0
@@ -687,7 +794,7 @@
       hmOk: healthMarkOk ? 1 : 0,
       s: species,
       h: heads,
-      n: records.length,
+      n: totalInspected,
       p: withPathology,
       o: owner,
       v: vet,
@@ -736,17 +843,17 @@
       ${attachmentsHtml}
       <div class="act-section-title">${dict.actSec2}</div>
       <div class="act-summary-box">
-        <strong>${dict.statTotal}:</strong> ${records.length}
-        (${dict.quickNormalShort}: ${quickNormals} | ${dict.withPhotoShort}: ${photoRecords.length} | ${dict.statPathology}: ${withPathology} / ${pathPct}%)<br/>
+        <strong>${dict.statTotal}:</strong> ${totalInspected}
+        (${dict.quickNormalShort}: ${normalNoPhoto} | ${dict.withPhotoShort}: ${photoRecords.length} | ${dict.statPathology}: ${withPathology} / ${pathPctStr}%)<br/>
         <small>
-          ${dict.decisions.approved}: <strong>${decCounts.approved}</strong> |
+          ${dict.decisions.approved}: <strong>${approvedTotal}</strong> |
           ${dict.decisions.trimmed}: <strong>${decCounts.trimmed}</strong> |
           ${dict.decisions.processing}: <strong>${decCounts.processing}</strong> |
           ${dict.decisions.condemned}: <strong>${decCounts.condemned}</strong>
         </small>
       </div>
       ${correctiveHtml}
-      ${records.length === 0 ? `<p>${dict.noRecords}</p>` : photoRecords.length === 0 ? "" : `
+      ${totalInspected === 0 ? `<p>${dict.noRecords}</p>` : photoRecords.length === 0 ? "" : `
         <table class="act-table">
           <thead>
             <tr>
@@ -782,6 +889,17 @@
         await shareOrDownload(blob, `VetAI_QR_${safeBatch}_${new Date().toISOString().slice(0, 10)}.png`, "image/png");
       });
     }
+
+    actEl.querySelectorAll(".btn-del-row").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.dataset.id);
+        if (!id || !confirm(t("confirmDeleteRow"))) return;
+        await dbDelete("inspections", id);
+        await updateBadges();
+        await syncVisualNormalAuto();
+        renderReport();
+      });
+    });
   }
 
   function escapeHtml(str) {
@@ -1031,7 +1149,8 @@
         .pdf-block .act-summary-box { background: #f3f4f6; padding: 8px 10px; border-radius: 6px; font-size: 12px; margin-bottom: 8px; }
         .pdf-block .act-corrective { background: #fffbeb; border-left: 4px solid #d97706; padding: 7px 10px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
         .pdf-block .act-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 11px; margin-bottom: 6px; }
-        .pdf-block .act-table th, .pdf-block .act-table td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; }
+        .pdf-block .act-table tr { page-break-inside: avoid; break-inside: avoid; }
+        .pdf-block .act-table th, .pdf-block .act-table td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; word-wrap: break-word; overflow-wrap: break-word; word-break: break-word; }
         .pdf-block .act-table th { background: #f1f5f9; font-weight: 700; }
         .pdf-block .act-table th:nth-child(1) { width: 8%; }
         .pdf-block .act-table th:nth-child(2) { width: 18%; }
@@ -1376,6 +1495,15 @@
       const hmOkEl = document.getElementById("chkHealthMarkOk");
       if (hmOkEl) hmOkEl.checked = false;
       localStorage.setItem("vetai_hmOk", "0");
+
+      const visRestEl = document.getElementById("chkVisualNormalRest");
+      if (visRestEl) visRestEl.checked = false;
+      localStorage.setItem("vetai_visualRest", "0");
+      const visCntEl = document.getElementById("inputVisualNormalCount");
+      if (visCntEl) visCntEl.value = "0";
+      localStorage.setItem("vetai_visualNormalCount", "0");
+      const declRepEl = document.getElementById("inputDeclarationReport");
+      if (declRepEl) declRepEl.value = "";
 
       await updateBadges();
       renderReport();
