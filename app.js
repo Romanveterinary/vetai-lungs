@@ -160,7 +160,7 @@
   }
 
   // Save/load shift metadata
-  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote", "inputShopName", "inputLabReport", "inputWorkshopHead"];
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputMovementReg", "inputAnimalId", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote", "inputShopName", "inputLabReport", "inputWorkshopHead", "inputTransport"];
   function loadShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
       const el = document.getElementById(id);
@@ -714,6 +714,8 @@
     const isCommission = document.getElementById("chkCommissionAct").checked;
     const farm = document.getElementById("inputFarm").value.trim() || "—";
     const batch = document.getElementById("inputBatch").value.trim() || "—";
+    const movementReg = document.getElementById("inputMovementReg")?.value.trim() || "";
+    const animalId = document.getElementById("inputAnimalId")?.value.trim() || "";
     const heads = document.getElementById("inputHeads").value.trim() || "—";
     const vet = document.getElementById("inputVet").value.trim() || "________________";
     const owner = document.getElementById("inputOwner").value.trim() || "________________";
@@ -797,6 +799,8 @@
     const tracePayload = {
       f: farm,
       b: batch,
+      mr: movementReg,
+      aid: animalId,
       d: declaration || "—",
       hm: healthMarkOk ? healthMark : "",
       hmOk: healthMarkOk ? 1 : 0,
@@ -845,6 +849,8 @@
         <div><strong>${dict.signOwner}:</strong> ${escapeHtml(owner)}</div>
         <div><strong>${dict.speciesLabel}:</strong> ${escapeHtml(species)}</div>
         <div><strong>${dict.batchLabel}:</strong> ${escapeHtml(batch)}</div>
+        ${movementReg ? `<div><strong>${dict.movementRegLabel}:</strong> ${escapeHtml(movementReg)}</div>` : ""}
+        ${animalId ? `<div><strong>${dict.animalIdLabel}:</strong> ${escapeHtml(animalId)}</div>` : ""}
         <div><strong>${dict.headCountLabel}:</strong> ${escapeHtml(heads)}</div>
         <div><strong>${dict.locationLabel}:</strong> ${escapeHtml(location)}</div>
         ${declaration ? `<div><strong>${dict.declarationLabel}:</strong> ${escapeHtml(declaration)}</div>` : ""}
@@ -952,7 +958,7 @@
       const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
       const body = document.getElementById("traceCardBody");
       body.innerHTML = `
-        <div class="trace-step"><strong>1. ${dict.farmLabel} (Україна):</strong> ${escapeHtml(payload.f)}<br/><small>${dict.batchLabel}: ${escapeHtml(payload.b)} | ${dict.docPhotoLabel}: ${payload.docs || 0}</small></div>
+        <div class="trace-step"><strong>1. ${dict.farmLabel} (Україна):</strong> ${escapeHtml(payload.f)}<br/><small>${dict.batchLabel}: ${escapeHtml(payload.b)}${payload.mr ? ` | ${dict.movementRegLabel}: ${escapeHtml(payload.mr)}` : ""}${payload.aid ? ` | ${dict.animalIdLabel}: ${escapeHtml(payload.aid)}` : ""} | ${dict.docPhotoLabel}: ${payload.docs || 0}</small></div>
         <div class="trace-step"><strong>2. Забійний пункт та дата забою:</strong> ${escapeHtml(payload.ab || payload.o)}<br/><small>Дата забою: ${escapeHtml(payload.sd || payload.t)} | ${dict.locationLabel}: ${escapeHtml(payload.l)}</small></div>
         <div class="trace-step"><strong>3. ${dict.actSec2}:</strong> ${escapeHtml(payload.s)} (${escapeHtml(payload.h)})<br/><small>${dict.statTotal}: ${payload.n} | ${dict.statPathology}: ${payload.p} | ${payload.ok ? "✅ OK" : "⚠️"}</small></div>
         <div class="trace-step"><strong>4. ${dict.declarationLabel}:</strong> ${escapeHtml(payload.d)}<br/><small>${dict.healthMarkLabel}: ${payload.hmOk && payload.hm ? escapeHtml(payload.hm) : "—"} | ${dict.signVet}: ${escapeHtml(payload.v)}${payload.tr ? " | 🔬 Трихінелоскопія (-)" : ""}</small></div>
@@ -1486,7 +1492,7 @@
       const bmPrev = document.getElementById("batchMediaPreview");
       if (bmPrev) bmPrev.innerHTML = "";
 
-      const BATCH_FIELDS = ["inputFarm", "inputBatch", "inputHeads", "inputDeclaration", "inputViolationNote"];
+      const BATCH_FIELDS = ["inputFarm", "inputBatch", "inputMovementReg", "inputAnimalId", "inputHeads", "inputDeclaration", "inputViolationNote"];
       BATCH_FIELDS.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = "";
@@ -1528,6 +1534,8 @@
       const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
       const farm = document.getElementById("inputFarm").value.trim() || "—";
       const batch = document.getElementById("inputBatch").value.trim() || "—";
+      const movementReg = document.getElementById("inputMovementReg")?.value.trim() || "";
+      const animalId = document.getElementById("inputAnimalId")?.value.trim() || "";
       const heads = document.getElementById("inputHeads").value.trim() || "—";
       const vet = document.getElementById("inputVet").value.trim() || "—";
       const owner = document.getElementById("inputOwner").value.trim() || "Стельмах В.Д.";
@@ -1542,6 +1550,7 @@
       const shopName = document.getElementById("inputShopName")?.value.trim() || "м-н М'яско, вул. Панаса Мирного 2";
       const labReport = document.getElementById("inputLabReport")?.value.trim() || "НВЦ СМС м. Хмельницький, № 529 від 11/05/2026 р.";
       const workshopHead = document.getElementById("inputWorkshopHead")?.value.trim() || "Стельмах Д.О.";
+      const transport = document.getElementById("inputTransport")?.value.trim() || "";
       const slaughterDate = new Date().toLocaleDateString("uk-UA");
       const visualNormalCount = Math.max(0, parseInt(document.getElementById("inputVisualNormalCount")?.value || "0", 10) || 0);
       const totalInspected = visualNormalCount + records.length;
@@ -1550,6 +1559,8 @@
       const payload = {
         f: farm,
         b: batch,
+        mr: movementReg,
+        aid: animalId,
         d: declarationNo || "—",
         hm: hmOk ? healthMark : healthMark,
         hmOk: hmOk ? 1 : 0,
@@ -1573,6 +1584,8 @@
         declarationNo,
         farm,
         batch,
+        movementReg,
+        animalId,
         slaughterDate,
         abattoirName: `ФОП ${owner}`,
         permitNo: "a-UA-22-17-31-SH-SP-V-MM-MP",
@@ -1581,9 +1594,10 @@
         trichinellaOk: trichOk,
         shopName,
         labReport,
-        workshopHead
+        workshopHead,
+        transport
       };
-      const slug = type === "half_carcasses" ? "Napivtushi" : "Obvalene_Myaso";
+      const slug = type === "half_carcasses" ? "Napivtushi" : type === "suppliers" ? "Postachalnyky_v3" : "Obvalene_Myaso";
       const dt = new Date().toISOString().slice(0, 10);
       if (fmt === "docx") {
         const blob = await window.VetAIDeclaration.buildDocxBlob(meta, qrDataUrl);
@@ -1598,6 +1612,8 @@
     document.getElementById("btnDeclHalfXlsx")?.addEventListener("click", () => exportStoreDeclaration("half_carcasses", "xlsx"));
     document.getElementById("btnDeclMeatDocx")?.addEventListener("click", () => exportStoreDeclaration("deboned_meat", "docx"));
     document.getElementById("btnDeclMeatXlsx")?.addEventListener("click", () => exportStoreDeclaration("deboned_meat", "xlsx"));
+    document.getElementById("btnDeclSuppliersDocx")?.addEventListener("click", () => exportStoreDeclaration("suppliers", "docx"));
+    document.getElementById("btnDeclSuppliersXlsx")?.addEventListener("click", () => exportStoreDeclaration("suppliers", "xlsx"));
     document.getElementById("btnFinishShift").addEventListener("click", async () => {
       if (!confirm(t("confirmFinishShift"))) return;
       await exportReportPdf();

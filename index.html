@@ -63,6 +63,14 @@
             <input type="text" id="inputBatch" data-i18n-placeholder="batchPlaceholder" placeholder="Напр.: П-204" />
           </label>
           <label class="field">
+            <span data-i18n="movementRegLabel">№ Відомості переміщення</span>
+            <input type="text" id="inputMovementReg" data-i18n-placeholder="movementRegPlaceholder" placeholder="Напр.: ВП-12045" />
+          </label>
+          <label class="field">
+            <span data-i18n="animalIdLabel">Ідентифікаційний № тварин (на господарство)</span>
+            <input type="text" id="inputAnimalId" data-i18n-placeholder="animalIdPlaceholder" placeholder="Напр.: UA2200123456" />
+          </label>
+          <label class="field">
             <span data-i18n="headCountLabel">Кількість голів у партії</span>
             <input type="number" id="inputHeads" min="1" placeholder="120" />
           </label>
@@ -323,12 +331,18 @@
                 <span data-i18n="workshopHeadLabel">Начальник м'ясного цеху</span>
                 <input type="text" id="inputWorkshopHead" placeholder="Стельмах Д.О." />
               </label>
+              <label class="field">
+                <span data-i18n="transportLabel">Транспортний засіб / Шляховий лист №</span>
+                <input type="text" id="inputTransport" data-i18n-placeholder="transportPlaceholder" placeholder="Згідно зі шляховим листом № ____" />
+              </label>
             </div>
             <div class="actions-row wrap" style="margin-top:10px;gap:8px;">
               <button type="button" class="btn btn-secondary" id="btnDeclHalfDocx">📝 <span data-i18n="declHalfDocxBtn">Напівтуші (Word .docx)</span></button>
               <button type="button" class="btn btn-secondary" id="btnDeclHalfXlsx">📊 <span data-i18n="declHalfXlsxBtn">Напівтуші (Excel .xlsx)</span></button>
               <button type="button" class="btn btn-secondary" id="btnDeclMeatDocx">📝 <span data-i18n="declMeatDocxBtn">Обвалене м'ясо (Word .docx)</span></button>
               <button type="button" class="btn btn-secondary" id="btnDeclMeatXlsx">📊 <span data-i18n="declMeatXlsxBtn">Обвалене м'ясо (Excel .xlsx)</span></button>
+              <button type="button" class="btn btn-primary" id="btnDeclSuppliersDocx">📝 <span data-i18n="declSuppliersDocxBtn">Постачальники v3 (Word .docx)</span></button>
+              <button type="button" class="btn btn-primary" id="btnDeclSuppliersXlsx">📊 <span data-i18n="declSuppliersXlsxBtn">Постачальники v3 (Excel .xlsx)</span></button>
             </div>
           </div>
           <details class="more-tools">
