@@ -182,15 +182,15 @@ window.VetAIDeclaration = (() => {
     };
 
     // Row +0: Title A..F, QR G (merged G+0:G+4)
-    pushRow(0, 22, [
+    pushRow(0, 24, [
       cellText(1, r(0), `ДЕКЛАРАЦІЯ ВИРОБНИКА (ПОСВІДЧЕННЯ ЯКОСТІ) № ${m.declNo}`, 2),
       cellBlank(2, r(0), 2), cellBlank(3, r(0), 2), cellBlank(4, r(0), 2), cellBlank(5, r(0), 2), cellBlank(6, r(0), 2),
-      cellText(7, r(0), "QR походження партії", 17)
+      cellBlank(7, r(0), 17)
     ]);
     mergesOut.push(`A${r(0)}:F${r(0)}`, `G${r(0)}:G${r(4)}`);
 
     // Row +1: Date & type
-    pushRow(1, 18, [
+    pushRow(1, 21, [
       cellText(1, r(1), `від «___» ____________ 2026 р.  |  Тип реалізації: свинина охолоджена в асортименті`, 4),
       cellBlank(2, r(1), 4), cellBlank(3, r(1), 4), cellBlank(4, r(1), 4), cellBlank(5, r(1), 4), cellBlank(6, r(1), 4),
       cellBlank(7, r(1), 17)
@@ -198,9 +198,9 @@ window.VetAIDeclaration = (() => {
     mergesOut.push(`A${r(1)}:F${r(1)}`);
 
     // Row +2..+4: Producer, Address, HealthMark
-    pushRow(2, 18, [cellText(1, r(2), "Виробник:", 1), cellBlank(2, r(2), 1), cellText(3, r(2), m.producer, 1), cellBlank(4, r(2), 1), cellBlank(5, r(2), 1), cellBlank(6, r(2), 1), cellBlank(7, r(2), 17)]);
-    pushRow(3, 18, [cellText(1, r(3), "Адреса потужності:", 1), cellBlank(2, r(3), 1), cellText(3, r(3), m.address, 0), cellBlank(4, r(3), 0), cellBlank(5, r(3), 0), cellBlank(6, r(3), 0), cellBlank(7, r(3), 17)]);
-    pushRow(4, 18, [cellText(1, r(4), "Позначка придатності:", 1), cellBlank(2, r(4), 1), cellText(3, r(4), m.healthMark, 1), cellBlank(4, r(4), 1), cellBlank(5, r(4), 1), cellBlank(6, r(4), 1), cellBlank(7, r(4), 17)]);
+    pushRow(2, 21, [cellText(1, r(2), "Виробник:", 1), cellBlank(2, r(2), 1), cellText(3, r(2), m.producer, 1), cellBlank(4, r(2), 1), cellBlank(5, r(2), 1), cellBlank(6, r(2), 1), cellBlank(7, r(2), 17)]);
+    pushRow(3, 21, [cellText(1, r(3), "Адреса потужності:", 1), cellBlank(2, r(3), 1), cellText(3, r(3), m.address, 0), cellBlank(4, r(3), 0), cellBlank(5, r(3), 0), cellBlank(6, r(3), 0), cellBlank(7, r(3), 17)]);
+    pushRow(4, 21, [cellText(1, r(4), "Позначка придатності:", 1), cellBlank(2, r(4), 1), cellText(3, r(4), m.healthMark, 1), cellBlank(4, r(4), 1), cellBlank(5, r(4), 1), cellBlank(6, r(4), 1), cellBlank(7, r(4), 17)]);
     mergesOut.push(`A${r(2)}:B${r(2)}`, `C${r(2)}:F${r(2)}`, `A${r(3)}:B${r(3)}`, `C${r(3)}:F${r(3)}`, `A${r(4)}:B${r(4)}`, `C${r(4)}:F${r(4)}`);
 
     // Row +5..+9: Origin, Batch, Thermal, Recipient, Transport
@@ -289,8 +289,8 @@ window.VetAIDeclaration = (() => {
       <col min="7" max="7" width="22" customWidth="1"/>
     </cols>`;
     const qrAnchors = [
-      { col: 6, row: 0, colOff: 180000, rowOff: 40000, ext: 1050000 },
-      { col: 6, row: 22, colOff: 180000, rowOff: 40000, ext: 1050000 }
+      { col: 6, row: 0, colOff: 80000, rowOff: 20000, ext: 1350000 },
+      { col: 6, row: 22, colOff: 80000, rowOff: 20000, ext: 1350000 }
     ];
     return { sheetName: "Два ринки (1 аркуш А4)", colsXml, rowsOut, mergesOut, qrAnchors };
   }
@@ -301,11 +301,11 @@ window.VetAIDeclaration = (() => {
     const mergesOut = [];
     const pushRow = (r, ht, cells) => rowsOut.push(`<row r="${r}" ht="${ht}" customHeight="1">${cells.join("")}</row>`);
 
-    pushRow(1, 24, [cellText(1, 1, `ДЕКЛАРАЦІЯ ВИРОБНИКА (ПОСВІДЧЕННЯ ЯКОСТІ) № ${m.declNo}`, 2), cellBlank(2, 1, 2), cellBlank(3, 1, 2), cellBlank(4, 1, 2), cellBlank(5, 1, 2), cellText(6, 1, "QR походження партії", 17)]);
-    pushRow(2, 18, [cellText(1, 2, `від «___» ____________ 2026 р.`, 4), cellBlank(2, 2, 4), cellBlank(3, 2, 4), cellBlank(4, 2, 4), cellBlank(5, 2, 4), cellBlank(6, 2, 17)]);
-    pushRow(3, 18, [cellText(1, 3, "Виробник:", 1), cellBlank(2, 3, 1), cellText(3, 3, m.producer, 1), cellBlank(4, 3, 1), cellBlank(5, 3, 1), cellBlank(6, 3, 17)]);
-    pushRow(4, 18, [cellText(1, 4, "Адреса потужності:", 1), cellBlank(2, 4, 1), cellText(3, 4, m.address, 0), cellBlank(4, 4, 0), cellBlank(5, 4, 0), cellBlank(6, 4, 17)]);
-    pushRow(5, 18, [cellText(1, 5, "Позначка придатності:", 1), cellBlank(2, 5, 1), cellText(3, 5, m.healthMark, 1), cellBlank(4, 5, 1), cellBlank(5, 5, 1), cellBlank(6, 5, 17)]);
+    pushRow(1, 26, [cellText(1, 1, `ДЕКЛАРАЦІЯ ВИРОБНИКА (ПОСВІДЧЕННЯ ЯКОСТІ) № ${m.declNo}`, 2), cellBlank(2, 1, 2), cellBlank(3, 1, 2), cellBlank(4, 1, 2), cellBlank(5, 1, 2), cellBlank(6, 1, 17)]);
+    pushRow(2, 22, [cellText(1, 2, `від «___» ____________ 2026 р.`, 4), cellBlank(2, 2, 4), cellBlank(3, 2, 4), cellBlank(4, 2, 4), cellBlank(5, 2, 4), cellBlank(6, 2, 17)]);
+    pushRow(3, 22, [cellText(1, 3, "Виробник:", 1), cellBlank(2, 3, 1), cellText(3, 3, m.producer, 1), cellBlank(4, 3, 1), cellBlank(5, 3, 1), cellBlank(6, 3, 17)]);
+    pushRow(4, 22, [cellText(1, 4, "Адреса потужності:", 1), cellBlank(2, 4, 1), cellText(3, 4, m.address, 0), cellBlank(4, 4, 0), cellBlank(5, 4, 0), cellBlank(6, 4, 17)]);
+    pushRow(5, 22, [cellText(1, 5, "Позначка придатності:", 1), cellBlank(2, 5, 1), cellText(3, 5, m.healthMark, 1), cellBlank(4, 5, 1), cellBlank(5, 5, 1), cellBlank(6, 5, 17)]);
     mergesOut.push("A1:E1", "F1:F5", "A2:E2", "A3:B3", "C3:E3", "A4:B4", "C4:E4", "A5:B5", "C5:E5");
 
     pushRow(7, 18, [cellText(1, 7, "ДАНІ ПАРТІЇ ТА ПРОСТЕЖУВАНОСТІ", 4), cellBlank(2, 7, 4), cellBlank(3, 7, 4), cellBlank(4, 7, 4), cellBlank(5, 7, 4), cellBlank(6, 7, 4)]);
@@ -367,7 +367,7 @@ window.VetAIDeclaration = (() => {
       <col min="5" max="5" width="14" customWidth="1"/>
       <col min="6" max="6" width="38" customWidth="1"/>
     </cols>`;
-    const qrAnchors = [{ col: 5, row: 0, colOff: 550000, rowOff: 40000, ext: 1100000 }];
+    const qrAnchors = [{ col: 5, row: 0, colOff: 350000, rowOff: 20000, ext: 1500000 }];
     return { sheetName: "Декларація", colsXml, rowsOut, mergesOut, qrAnchors };
   }
 
@@ -377,11 +377,11 @@ window.VetAIDeclaration = (() => {
     const mergesOut = [];
     const pushRow = (r, ht, cells) => rowsOut.push(`<row r="${r}" ht="${ht}" customHeight="1">${cells.join("")}</row>`);
 
-    pushRow(1, 24, [cellText(1, 1, `ДЕКЛАРАЦІЯ ВИРОБНИКА (ПОСВІДЧЕННЯ ЯКОСТІ) № ${m.declNo}`, 2), cellBlank(2, 1, 2), cellBlank(3, 1, 2), cellBlank(4, 1, 2), cellBlank(5, 1, 2), cellBlank(6, 1, 2), cellText(7, 1, "QR походження партії", 17)]);
-    pushRow(2, 18, [cellText(1, 2, `від «___» ____________ 2026 р.  |  Тип реалізації: обвалене м'ясо та напівфабрикати зі свинини`, 4), cellBlank(2, 2, 4), cellBlank(3, 2, 4), cellBlank(4, 2, 4), cellBlank(5, 2, 4), cellBlank(6, 2, 4), cellBlank(7, 2, 17)]);
-    pushRow(3, 18, [cellText(1, 3, "Виробник:", 1), cellBlank(2, 3, 1), cellText(3, 3, m.producer, 1), cellBlank(4, 3, 1), cellBlank(5, 3, 1), cellBlank(6, 3, 1), cellBlank(7, 3, 17)]);
-    pushRow(4, 18, [cellText(1, 4, "Адреса потужності:", 1), cellBlank(2, 4, 1), cellText(3, 4, m.address, 0), cellBlank(4, 4, 0), cellBlank(5, 4, 0), cellBlank(6, 4, 0), cellBlank(7, 4, 17)]);
-    pushRow(5, 18, [cellText(1, 5, "Позначка придатності:", 1), cellBlank(2, 5, 1), cellText(3, 5, m.healthMark, 1), cellBlank(4, 5, 1), cellBlank(5, 5, 1), cellBlank(6, 5, 1), cellBlank(7, 5, 17)]);
+    pushRow(1, 26, [cellText(1, 1, `ДЕКЛАРАЦІЯ ВИРОБНИКА (ПОСВІДЧЕННЯ ЯКОСТІ) № ${m.declNo}`, 2), cellBlank(2, 1, 2), cellBlank(3, 1, 2), cellBlank(4, 1, 2), cellBlank(5, 1, 2), cellBlank(6, 1, 2), cellBlank(7, 1, 17)]);
+    pushRow(2, 22, [cellText(1, 2, `від «___» ____________ 2026 р.  |  Тип реалізації: обвалене м'ясо та напівфабрикати зі свинини`, 4), cellBlank(2, 2, 4), cellBlank(3, 2, 4), cellBlank(4, 2, 4), cellBlank(5, 2, 4), cellBlank(6, 2, 4), cellBlank(7, 2, 17)]);
+    pushRow(3, 22, [cellText(1, 3, "Виробник:", 1), cellBlank(2, 3, 1), cellText(3, 3, m.producer, 1), cellBlank(4, 3, 1), cellBlank(5, 3, 1), cellBlank(6, 3, 1), cellBlank(7, 3, 17)]);
+    pushRow(4, 22, [cellText(1, 4, "Адреса потужності:", 1), cellBlank(2, 4, 1), cellText(3, 4, m.address, 0), cellBlank(4, 4, 0), cellBlank(5, 4, 0), cellBlank(6, 4, 0), cellBlank(7, 4, 17)]);
+    pushRow(5, 22, [cellText(1, 5, "Позначка придатності:", 1), cellBlank(2, 5, 1), cellText(3, 5, m.healthMark, 1), cellBlank(4, 5, 1), cellBlank(5, 5, 1), cellBlank(6, 5, 1), cellBlank(7, 5, 17)]);
     mergesOut.push("A1:F1", "G1:G5", "A2:F2", "A3:B3", "C3:F3", "A4:B4", "C4:F4", "A5:B5", "C5:F5");
 
     pushRow(7, 18, [cellText(1, 7, "ДАНІ ПАРТІЇ ТА ПРОСТЕЖУВАНОСТІ", 4), cellBlank(2, 7, 4), cellBlank(3, 7, 4), cellBlank(4, 7, 4), cellBlank(5, 7, 4), cellBlank(6, 7, 4), cellBlank(7, 7, 4)]);
@@ -446,7 +446,7 @@ window.VetAIDeclaration = (() => {
       <col min="6" max="6" width="13" customWidth="1"/>
       <col min="7" max="7" width="32" customWidth="1"/>
     </cols>`;
-    const qrAnchors = [{ col: 6, row: 0, colOff: 380000, rowOff: 40000, ext: 1100000 }];
+    const qrAnchors = [{ col: 6, row: 0, colOff: 200000, rowOff: 20000, ext: 1500000 }];
     return { sheetName: "Декларація", colsXml, rowsOut, mergesOut, qrAnchors };
   }
 

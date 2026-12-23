@@ -944,7 +944,7 @@
       const qr = window.qrcode(0, "L");
       qr.addData(url);
       qr.make();
-      return qr.createDataURL(6, 4);
+      return qr.createDataURL(8, 12);
     } catch (_) {
       return null;
     }
