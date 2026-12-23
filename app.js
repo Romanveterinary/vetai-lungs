@@ -160,7 +160,7 @@
   }
 
   // Save/load shift metadata
-  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputMovementReg", "inputAnimalId", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote", "inputShopName", "inputLabReport", "inputWorkshopHead", "inputTransport"];
+  const SHIFT_FIELDS = ["inputFarm", "inputBatch", "inputMovementReg", "inputAnimalId", "inputHeads", "inputVet", "inputOwner", "inputSupervisor", "inputSpecies", "inputLocation", "inputDeclaration", "inputHealthMark", "inputViolationNote", "inputShopName", "inputLabReport", "inputWorkshopHead", "inputTransport", "inputDriveScriptUrl"];
   function loadShiftMeta() {
     SHIFT_FIELDS.forEach(id => {
       const el = document.getElementById(id);
@@ -1127,33 +1127,30 @@
     });
   }
 
-  async function exportReportPdf() {
+  async function buildReportPdfBlob() {
     const actEl = document.getElementById("printableAct");
     if (!window.html2canvas || !window.jspdf) {
       window.print();
-      return;
+      return null;
     }
-    showToast(t("pdfGenerating"));
-    try {
-      const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
-      const { jsPDF } = window.jspdf;
-      const pdf = new jsPDF("p", "mm", "a4");
-      const pageW = pdf.internal.pageSize.getWidth();
-      const pageH = pdf.internal.pageSize.getHeight();
-      const margin = 8;
-      const state = {
-        pageW,
-        pageH,
-        margin,
-        usableW: pageW - margin * 2,
-        usableH: pageH - margin * 2,
-        y: margin
-      };
+    const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF("p", "mm", "a4");
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const margin = 8;
+    const state = {
+      pageW,
+      pageH,
+      margin,
+      usableW: pageW - margin * 2,
+      usableH: pageH - margin * 2,
+      y: margin
+    };
 
-      // Build offscreen fixed-width A4 container so all 6 table columns + lung photos fit cleanly
-      const stage = document.createElement("div");
-      stage.style.cssText = "position:fixed;left:-9999px;top:0;width:780px;background:#fff;color:#111827;font-family:Arial,sans-serif;box-sizing:border-box;";
-      const pdfStyle = document.createElement("style");
+    const stage = document.createElement("div");
+    stage.style.cssText = "position:fixed;left:-9999px;top:0;width:780px;background:#fff;color:#111827;font-family:Arial,sans-serif;box-sizing:border-box;";
+    const pdfStyle = document.createElement("style");
       pdfStyle.textContent = `
         .pdf-block { width: 780px; background: #fff; color: #111827; padding: 4px 10px; box-sizing: border-box; font-family: Arial, sans-serif; font-size: 12px; line-height: 1.4; }
         .pdf-block .act-header { text-align: center; border-bottom: 2px solid #111827; padding-bottom: 8px; margin-bottom: 10px; }
@@ -1315,12 +1312,19 @@
           const imgFmt = item.url.startsWith("data:image/png") ? "PNG" : "JPEG";
           pdf.addImage(item.url, imgFmt, drawX, drawY, drawW, drawH);
         }
-      } finally {
-        stage.remove();
-      }
+    } finally {
+      stage.remove();
+    }
+    return pdf.output("blob");
+  }
 
-      const blob = pdf.output("blob");
-      await shareOrDownload(blob, `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`, "application/pdf");
+  async function exportReportPdf() {
+    showToast(t("pdfGenerating"));
+    try {
+      const blob = await buildReportPdfBlob();
+      if (blob) {
+        await shareOrDownload(blob, `VetAI_Act_${new Date().toISOString().slice(0, 10)}.pdf`, "application/pdf");
+      }
     } catch (err) {
       showToast("PDF error: " + err.message);
     }
@@ -1528,8 +1532,8 @@
     document.getElementById("btnSaveInspection").addEventListener("click", saveCurrentInspection);
     document.getElementById("btnPrintPdf").addEventListener("click", exportReportPdf);
 
-    async function exportStoreDeclaration(type, fmt) {
-      if (!window.VetAIDeclaration) return;
+    async function buildDeclarationAsset(type) {
+      if (!window.VetAIDeclaration) return null;
       const records = db ? await dbGetAll("inspections") : [];
       const dict = window.VETAI_I18N[currentLang] || window.VETAI_I18N.uk;
       const farm = document.getElementById("inputFarm").value.trim() || "—";
@@ -1547,8 +1551,8 @@
       const hmOk = Boolean(document.getElementById("chkHealthMarkOk")?.checked);
       const preOk = document.getElementById("chkPreSlaughterOk").checked;
       const hasViolation = document.getElementById("chkHasViolation").checked;
-      const shopName = document.getElementById("inputShopName")?.value.trim() || "м-н М'яско, вул. Панаса Мирного 2";
-      const labReport = document.getElementById("inputLabReport")?.value.trim() || "НВЦ СМС м. Хмельницький, № 529 від 11/05/2026 р.";
+      const shopName = document.getElementById("inputShopName")?.value.trim() || "м-н «М'яско», вул. Панаса Мирного 2, м. Хмельницький";
+      const labReport = document.getElementById("inputLabReport")?.value.trim() || "НВЦ СМС м. Хмельницький, вул. Свободи 7, № 1419 від 04.11.2026 р.";
       const workshopHead = document.getElementById("inputWorkshopHead")?.value.trim() || "Стельмах Д.О.";
       const transport = document.getElementById("inputTransport")?.value.trim() || "";
       const slaughterDate = new Date().toLocaleDateString("uk-UA");
@@ -1562,7 +1566,7 @@
         mr: movementReg,
         aid: animalId,
         d: declarationNo || "—",
-        hm: hmOk ? healthMark : healthMark,
+        hm: healthMark,
         hmOk: hmOk ? 1 : 0,
         s: species,
         h: heads,
@@ -1589,7 +1593,7 @@
         slaughterDate,
         abattoirName: `ФОП ${owner}`,
         permitNo: "a-UA-22-17-31-SH-SP-V-MM-MP",
-        abattoirAddress: "Україна, Хмельницька обл., с. Малиничі, вул. Львів–Кіровоград–Знам'янка, 230 км",
+        abattoirAddress: "Хмельницька обл., с. Малиничі, вул. Львів–Кіровоград–Знам'янка, 230 км",
         healthMark,
         trichinellaOk: trichOk,
         shopName,
@@ -1597,23 +1601,80 @@
         workshopHead,
         transport
       };
-      const slug = type === "half_carcasses" ? "Napivtushi" : type === "suppliers" ? "Postachalnyky_v3" : "Obvalene_Myaso";
+      const slug = type === "markets" ? "Rynky_2naA4" : type === "retail" ? "Torgova_Merezha" : "Postachalnyky";
       const dt = new Date().toISOString().slice(0, 10);
-      if (fmt === "docx") {
-        const blob = await window.VetAIDeclaration.buildDocxBlob(meta, qrDataUrl);
-        await shareOrDownload(blob, `Deklaratsiya_${slug}_${dt}.docx`, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-      } else {
-        const blob = await window.VetAIDeclaration.buildXlsxBlob(meta, qrDataUrl);
-        await shareOrDownload(blob, `Deklaratsiya_${slug}_${dt}.xlsx`, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+      const blob = await window.VetAIDeclaration.buildXlsxBlob(meta, qrDataUrl);
+      return {
+        filename: `Deklaratsiya_${slug}_${dt}.xlsx`,
+        mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        blob
+      };
+    }
+
+    async function exportStoreDeclaration(type) {
+      const asset = await buildDeclarationAsset(type);
+      if (asset) await shareOrDownload(asset.blob, asset.filename, asset.mime);
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    async function uploadShiftToDrive() {
+      const url = document.getElementById("inputDriveScriptUrl")?.value.trim();
+      if (!url) {
+        showToast(t("driveNoUrl"));
+        return;
+      }
+      showToast(t("driveUploading"));
+      try {
+        const dt = new Date().toISOString().slice(0, 10);
+        const batch = document.getElementById("inputBatch")?.value.trim() || "partiya";
+        const farm = document.getElementById("inputFarm")?.value.trim() || "";
+        const pdfBlob = await buildReportPdfBlob();
+        const assets = await Promise.all([
+          buildDeclarationAsset("markets"),
+          buildDeclarationAsset("retail"),
+          buildDeclarationAsset("suppliers")
+        ]);
+        const files = [];
+        if (pdfBlob) {
+          files.push({
+            name: `VetAI_Act_${dt}.pdf`,
+            mimeType: "application/pdf",
+            data: await blobToBase64(pdfBlob)
+          });
+        }
+        for (const a of assets) {
+          if (a) {
+            files.push({
+              name: a.filename,
+              mimeType: a.mime,
+              data: await blobToBase64(a.blob)
+            });
+          }
+        }
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ date: dt, batch, farm, files })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast(t("driveSavedOk"));
+      } catch (err) {
+        showToast("Drive error: " + err.message);
       }
     }
 
-    document.getElementById("btnDeclHalfDocx")?.addEventListener("click", () => exportStoreDeclaration("half_carcasses", "docx"));
-    document.getElementById("btnDeclHalfXlsx")?.addEventListener("click", () => exportStoreDeclaration("half_carcasses", "xlsx"));
-    document.getElementById("btnDeclMeatDocx")?.addEventListener("click", () => exportStoreDeclaration("deboned_meat", "docx"));
-    document.getElementById("btnDeclMeatXlsx")?.addEventListener("click", () => exportStoreDeclaration("deboned_meat", "xlsx"));
-    document.getElementById("btnDeclSuppliersDocx")?.addEventListener("click", () => exportStoreDeclaration("suppliers", "docx"));
-    document.getElementById("btnDeclSuppliersXlsx")?.addEventListener("click", () => exportStoreDeclaration("suppliers", "xlsx"));
+    document.getElementById("btnDeclMarketsXlsx")?.addEventListener("click", () => exportStoreDeclaration("markets"));
+    document.getElementById("btnDeclRetailXlsx")?.addEventListener("click", () => exportStoreDeclaration("retail"));
+    document.getElementById("btnDeclSuppliersXlsx")?.addEventListener("click", () => exportStoreDeclaration("suppliers"));
+    document.getElementById("btnSaveDrive")?.addEventListener("click", uploadShiftToDrive);
     document.getElementById("btnFinishShift").addEventListener("click", async () => {
       if (!confirm(t("confirmFinishShift"))) return;
       await exportReportPdf();
