@@ -548,8 +548,8 @@ window.VetAIDeclaration = (() => {
   ${spec.colsXml}
   <sheetData>${spec.rowsOut.join("")}</sheetData>
   ${mergesXml}
-  ${qrB64 ? '<drawing r:id="rId1"/>' : ""}
   <pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="1"/>
+  ${qrB64 ? '<drawing r:id="rId1"/>' : ""}
 </worksheet>`
     );
 
